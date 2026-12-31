@@ -11,7 +11,7 @@ license-files = ["LICENSE*"]
 requires-python = ">=3.10"
 authors = [
     { name = "Basraah" },
-    { name = "Erik Kalkoken", email = "kaloken87@gmail.com" },
+    { name = "Erik Kalkoken", email = "erik.kalkoken@gmail.com" },
 ]
 classifiers = [
     "Environment :: Web Environment",
