@@ -22,7 +22,6 @@ class CreateCharacterRequestResult(enum.IntEnum):
     USER_IS_NOT_OWNER = enum.auto()
     CHARACTER_HAS_REQUEST = enum.auto()
     CHARACTER_IS_MISSING_SCOPES = enum.auto()
-    UNKNOWN_ERROR = enum.auto()
 
 
 DEFAULT_IMAGE_SIZE = 32

@@ -363,22 +363,6 @@ class TestStandingRequest_CheckActionedTimeout(NoSocketsTestCase):
         self.assertIsNone(got)
 
 
-class TestStandingRequest_ResetToInitial(NoSocketsTestCase):
-    def test_should_reset_standing_request(self):
-        # given
-        sr = StandingRequestCharacterFactory(effective=True)
-
-        # when
-        sr.reset_to_initial()
-
-        # then
-        sr.refresh_from_db()
-        self.assertFalse(sr.is_effective)
-        self.assertIsNone(sr.effective_date)
-        self.assertIsNone(sr.action_by)
-        self.assertIsNone(sr.action_date)
-
-
 class TestStandingRequest_Delete(NoSocketsTestCase):
     def test_should_delete_and_not_add_revocation_when_not_effective(self):
         # given

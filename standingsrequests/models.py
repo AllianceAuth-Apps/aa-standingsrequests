@@ -467,18 +467,6 @@ class AbstractStandingsRequest(models.Model):
             return actioner
         return False
 
-    def reset_to_initial(self) -> None:
-        """
-        Reset a standing back to its initial creation state
-        (Not actioned and not effective)
-        :return:
-        """
-        self.is_effective = False
-        self.effective_date = None
-        self.action_by = None
-        self.action_date = None
-        self.save()
-
 
 class StandingRequest(AbstractStandingsRequest):
     """A change request to get standing for a character or corporation
