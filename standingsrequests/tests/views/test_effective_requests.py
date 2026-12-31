@@ -1,3 +1,4 @@
+import warnings
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -70,3 +71,55 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
         obj_2 = data.pop()
         self.assertEqual(obj_2["contact_name"], contact_name)
         self.assertEqual(obj_2["request_date_str"]["sort"], request_date.isoformat())
+
+    @patch(MODULE_PATH + ".compose_standing_requests_data")
+    def test_shows_state_of_scopes_and_standing_as_icons(
+        self, mock_compose_standing_requests_data
+    ):
+        # given
+        common = {
+            "action_by": "Clark Kent",
+            "actioned": "",
+            "alliance_id": 99_000_001,
+            "contact_icon_url": "",
+            "corporation_id": 98_000_000,
+            "is_character": True,
+            "is_corporation": False,
+            "labels": [],
+            "main_character_icon_url": "",
+            "main_character_ticker": "",
+            "reason": "",
+            "request_date": now(),
+            "state": "Member",
+        }
+        mock_compose_standing_requests_data.return_value = [
+            {**common, "has_scopes": True, "is_effective": True},
+            {**common, "has_scopes": False, "is_effective": False},
+        ]
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=".*format_html")
+            response = self.client.get(
+                reverse("standingsrequests:effective_requests_data")
+            )
+
+        # then
+        positive, negative = json_response_to_python(response)["data"]
+        self.assertHTMLEqual(
+            positive["scopes_state_html"],
+            '<i class="fas fa-check fa-fw text-success" title="Has required scopes"></i> Member',
+        )
+        self.assertHTMLEqual(
+            positive["effective_html"],
+            '<i class="fas fa-check fa-fw text-success" title="Standing Effective"></i> Clark Kent',
+        )
+        self.assertHTMLEqual(
+            negative["scopes_state_html"],
+            '<i class="fas fa-times fa-fw text-danger" title="Does not have required scopes"></i> Member',
+        )
+        self.assertHTMLEqual(
+            negative["effective_html"],
+            '<i class="fas fa-times fa-fw text-danger" title="Standing not effective"></i> Clark Kent',
+        )
