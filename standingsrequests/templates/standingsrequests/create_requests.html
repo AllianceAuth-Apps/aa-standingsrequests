@@ -3,6 +3,13 @@
 {% load i18n %}
 
 {% block details %}
+    <p class="text-muted">
+        {% blocktranslate with organization_name=organization.name %}
+            On this page you can create requests to get standing or revoke standing with {{ organization_name }} for your alts.
+            If you are missing an alt, please add it first on the dashboard.
+        {% endblocktranslate %}
+    </p>
+
     <ul class="nav nav-tabs" role="tablist">
 
         <li class="nav-item" role="presentation">
@@ -38,16 +45,7 @@
         </div>
     </div>
 
-    <br>
-
-    <p class="text-muted">
-        {% blocktranslate with organization_name=organization.name %}
-            On this page you can create requests to get standing or revoke standing with {{ organization_name }} for your alts.
-            If you are missing an alt, please add it first on the dashboard.
-        {% endblocktranslate %}
-    </p>
-
-    <div class="card">
+    <div class="card mt-3">
         <div class="card-body">
             <h5 class="card-title">{% translate "Icon Legend" %}</h5>
             <table class="table">

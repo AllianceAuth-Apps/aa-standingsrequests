@@ -3,6 +3,7 @@
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import JsonResponse
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
 from django.views.decorators.cache import cache_page
 
 from allianceauth.services.hooks import get_extension_logger
@@ -40,18 +41,18 @@ def effective_requests_data(request):  # noqa: ARG001
         req["scopes_state_html"] = format_html(
             ICON_WITH_TEXT_HTML,
             *(
-                ("check", "success", "Has required scopes")
+                ("check", "success", _("Has required scopes"))
                 if req["has_scopes"]
-                else ("times", "danger", "Does not have required scopes")
+                else ("times", "danger", _("Does not have required scopes"))
             ),
             req["state"],
         )
         req["effective_html"] = format_html(
             ICON_WITH_TEXT_HTML,
             *(
-                ("check", "success", "Standing Effective")
+                ("check", "success", _("Standing Effective"))
                 if req["is_effective"]
-                else ("times", "danger", "Standing not effective")
+                else ("times", "danger", _("Standing not effective"))
             ),
             req["action_by"],
         )

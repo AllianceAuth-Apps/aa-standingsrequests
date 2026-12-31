@@ -6,7 +6,7 @@
         <thead>
             <tr>
                 <th class="col-md-1">{% translate "Date" %}</th>
-                <th class="col-md-3">{% translate "Contact Name" %}</th>
+                <th class="col-md-3">{% translate "Contact" %}</th>
                 <th class="col-md-3">{% translate "Main Character" %}</th>
                 <th class="col-md-1">{% translate "Scopes / State" %}</th>
                 <th class="col-md-2">{% translate "Reason / Contact Labels" %}</th>
@@ -27,9 +27,9 @@
                     <td>{{ contact.main_character_html }}</td>
                     <td>
                         {% if contact.has_scopes %}
-                            <i class="fas fa-check fa-fw text-success" title="Has required scopes"></i>
+                            <i class="fas fa-check fa-fw text-success" title="{% translate 'Has required scopes' %}"></i>
                         {% else %}
-                            <i class="fas fa-times fa-fw text-danger" title="Does not have required scopes"></i>
+                            <i class="fas fa-times fa-fw text-danger" title="{% translate 'Does not have required scopes' %}"></i>
                         {% endif %}
                         {{ contact.state }}
                     </td>
@@ -54,7 +54,8 @@
                     </td>
                 </tr>
             {% empty %}
-                {% include "standingsrequests/partials/manage_empty_row.html" %}
+                {% translate "No open revocations" as empty_text %}
+                {% include "standingsrequests/partials/manage_empty_row.html" with text=empty_text %}
             {% endfor %}
         </tbody>
     </table>

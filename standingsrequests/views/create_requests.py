@@ -305,7 +305,7 @@ def request_character_standing(request: HttpRequest, character_id: int):
     elif result is CreateCharacterRequestResult.CHARACTER_IS_MISSING_SCOPES:
         messages.error(
             request,
-            _("You character %s is missing scopes.") % character.character_name,
+            _("Your character %s is missing scopes.") % character.character_name,
         )
     elif result is CreateCharacterRequestResult.USER_IS_NOT_OWNER:
         messages.error(
