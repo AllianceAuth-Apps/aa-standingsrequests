@@ -7,13 +7,13 @@
 
         <li class="nav-item" role="presentation">
             <button class="nav-link active" aria-controls="characters" role="tab" data-bs-toggle="tab" data-bs-target="#characters">
-                {% translate "My Characters" %}
+                {% translate "Characters" %}
             </button>
         </li>
         {% if corporations_enabled %}
             <li class="nav-item" role="presentation">
                 <button class="nav-link" aria-controls="corporations" role="tab" data-bs-toggle="tab" data-bs-target="#corporations">
-                    {% translate "My Corporations" %}
+                    {% translate "Corporations" %}
                 </button>
             </li>
         {% endif %}
@@ -109,7 +109,7 @@
     <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
         $(document).ready(function () {
-            rememberLastTab('standingsrequests', 'create-requests', '#tab-characters')
+            rememberLastTab('standingsrequests', 'create-requests');
         });
     </script>
 {% endblock %}

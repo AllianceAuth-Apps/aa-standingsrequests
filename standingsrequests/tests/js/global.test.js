@@ -13,9 +13,57 @@ const GLOBAL_JS = path.join(
     "../../static/standingsrequests/js/global.js"
 );
 
+/** Stand-in for a tab, which is either a link or a button. */
+class FakeTab {
+    constructor({ href = null, target = null }) {
+        this.href = href;
+        this.dataset = target ? { bsTarget: target } : {};
+        this.isShown = false;
+        this._listeners = [];
+    }
+
+    getAttribute(name) {
+        return name === "href" ? this.href : null;
+    }
+
+    addEventListener(name, listener) {
+        if (name === "shown.bs.tab") this._listeners.push(listener);
+    }
+
+    /** Show this tab, like Bootstrap does after a click. */
+    show() {
+        this.isShown = true;
+        for (const listener of this._listeners) listener({ target: this });
+    }
+}
+
+/** Stand-in for localStorage. */
+class FakeStorage {
+    constructor(items = {}) {
+        this.items = { ...items };
+    }
+
+    getItem(key) {
+        return this.items[key] ?? null;
+    }
+
+    setItem(key, value) {
+        this.items[key] = value;
+    }
+}
+
 /** Load global.js like a browser script. */
-function loadGlobalJs() {
-    const context = {};
+function loadGlobalJs({ tabs = [], localStorage = new FakeStorage() } = {}) {
+    const context = {
+        localStorage,
+        document: {
+            querySelectorAll: (selector) => {
+                assert.equal(selector, '[data-bs-toggle="tab"]');
+                return tabs;
+            },
+        },
+        bootstrap: { Tab: { getOrCreateInstance: (tab) => tab } },
+    };
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(GLOBAL_JS, "utf8"), context);
     return context;
@@ -59,20 +107,64 @@ describe("renderStanding", () => {
 });
 
 describe("rememberLastTab", () => {
-    const cases = [
-        { name: "app ID", args: [undefined, "page", "#tab"] },
-        { name: "page ID", args: ["app", undefined, "#tab"] },
-        { name: "default tab", args: ["app", "page", undefined] },
-        { name: "tab ID", args: ["app", "page", "#tab", 1] },
-    ];
-    for (const { name, args } of cases) {
-        test(`should reject invalid ${name}`, () => {
+    const KEY = "app-page-rememberLastTab";
+    const createTabs = {
+        links: () => [
+            new FakeTab({ href: "#first" }),
+            new FakeTab({ href: "#second" }),
+        ],
+        buttons: () => [
+            new FakeTab({ target: "#first" }),
+            new FakeTab({ target: "#second" }),
+        ],
+    };
+
+    for (const [kind, create] of Object.entries(createTabs)) {
+        test(`should store the last shown tab for ${kind}`, () => {
             // given
-            const ctx = loadGlobalJs();
-            // when / then
-            assert.throws(() => ctx.rememberLastTab(...args), {
-                name: "TypeError",
-            });
+            const tabs = create();
+            const localStorage = new FakeStorage();
+            const ctx = loadGlobalJs({ tabs, localStorage });
+            ctx.rememberLastTab("app", "page");
+            // when
+            tabs[1].show();
+            // then
+            assert.equal(localStorage.getItem(KEY), "#second");
+        });
+
+        test(`should show the stored tab for ${kind}`, () => {
+            // given
+            const tabs = create();
+            const localStorage = new FakeStorage({ [KEY]: "#second" });
+            const ctx = loadGlobalJs({ tabs, localStorage });
+            // when
+            ctx.rememberLastTab("app", "page");
+            // then
+            assert.deepEqual(
+                tabs.map((tab) => tab.isShown),
+                [false, true]
+            );
+        });
+    }
+
+    const keepCases = [
+        { name: "no tab is stored", items: {} },
+        { name: "the stored tab does not exist", items: { [KEY]: "#other" } },
+        {
+            name: "only another page has a stored tab",
+            items: { "app-other-rememberLastTab": "#second" },
+        },
+    ];
+    for (const { name, items } of keepCases) {
+        test(`should keep the default tab when ${name}`, () => {
+            // given
+            const tabs = createTabs.links();
+            const localStorage = new FakeStorage(items);
+            const ctx = loadGlobalJs({ tabs, localStorage });
+            // when
+            ctx.rememberLastTab("app", "page");
+            // then
+            assert.ok(tabs.every((tab) => !tab.isShown));
         });
     }
 });

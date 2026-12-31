@@ -1,34 +1,27 @@
 /* Global JS functions */
 
 /**
-* Remember last activated tab when returning back to this page
-* @param {string} appID - ID of the app that can be used as key.
-* @param {string} pageID - ID of the page that can be used as key.
-* @param {string} defaultTab - Name of the default tab to use.
-* @param {string} tabID - Name of the default tab to use.
-* @throws {TypeError} If one of the parameters is missing or not a string
-*/
-function rememberLastTab(appID, pageID, defaultTab, tabID = "#myTabs"){
-    if (
-        typeof appID !== "string" ||
-        typeof pageID !== "string" ||
-        typeof defaultTab !== "string" ||
-        typeof tabID !== "string"
-    ) {
-        throw new TypeError("All parameters must be strings.");
+ * Show the tab again that was open when the user last visited this page.
+ * Tabs can be links or buttons.
+ * @param {string} appID - ID of the app, used for the storage key
+ * @param {string} pageID - ID of the page, used for the storage key
+ */
+function rememberLastTab(appID, pageID) {
+    const key = `${appID}-${pageID}-rememberLastTab`;
+    const getTarget = (tab) => tab.dataset.bsTarget ?? tab.getAttribute("href");
+    const tabs = Array.from(
+        document.querySelectorAll('[data-bs-toggle="tab"]')
+    );
+
+    for (const tab of tabs) {
+        tab.addEventListener("shown.bs.tab", () => {
+            localStorage.setItem(key, getTarget(tab));
+        });
     }
-    const keyLastTab = `${appID}-${pageID}-rememberLastTab`;
 
-    /* remember last activated tab */
-    $('a[data-bs-toggle="tab"]').on('shown.bs.tab', function (e) {
-        const lastTab = e.target.attributes.href.value;
-        localStorage.setItem(keyLastTab, lastTab);
-    })
-
-    /* activate last tabs or default */
-    const lastTab = localStorage.getItem(keyLastTab);
-    const activateTab = lastTab ? lastTab : defaultTab;
-    $(`${tabID} a[href="${activateTab}"]`).tab('show');
+    const lastTarget = localStorage.getItem(key);
+    const lastTab = tabs.find((tab) => getTarget(tab) === lastTarget);
+    if (lastTab) bootstrap.Tab.getOrCreateInstance(lastTab).show();
 }
 
 /* renders standing columns for datatables */
