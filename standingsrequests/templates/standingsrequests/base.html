@@ -31,11 +31,11 @@
 {% block header_nav_collapse_right %}
     {% if perms.standingsrequests.affect_standings %}
         <li class="nav-item">
-            <a class="btn btn-success me-2" href="{% url 'standingsrequests:view_auth_page' %}">
+            <a class="btn btn-outline-light me-2" href="{% url 'standingsrequests:view_auth_page' %}">
                 {% if operation_mode == "corporation" %}
-                    {% translate "Setup Corporation Token" %}
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>&nbsp;{% translate "Setup Corporation" %}
                 {% else %}
-                    {% translate "Setup Alliance Token" %}
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>&nbsp;{% translate "Setup Alliance" %}
                 {% endif %}
             </a>
         </li>
