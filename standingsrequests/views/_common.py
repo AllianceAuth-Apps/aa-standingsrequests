@@ -27,9 +27,11 @@ DEFAULT_ICON_SIZE = 32
 def label_with_icon(icon_url: str, text: str):
     return format_html(
         '<span class="text-nowrap">'
-        '<img src="{}" class="rounded-circle" style="width:{}px;height:{}px"> {}'
+        '<img src="{}" class="rounded-circle" '
+        'style="width:{}px;min-width:{}px;height:{}px"> {}'
         "</span>",
         icon_url,
+        DEFAULT_ICON_SIZE,
         DEFAULT_ICON_SIZE,
         DEFAULT_ICON_SIZE,
         text,

@@ -17,8 +17,8 @@
         <tbody>
             {% for st in corps %}
                 <tr>
-                    <td>
-                        <img src="{{ st.corp.corporation_id|corporation_logo_url:32 }}" class="rounded-circle">
+                    <td class="text-nowrap">
+                        <img src="{{ st.corp.corporation_id|corporation_logo_url:32 }}" class="rounded-circle" style="min-width:32px">
                         &nbsp;&nbsp;&nbsp;
                         {{ st.corp.corporation_name }}
                     </td>

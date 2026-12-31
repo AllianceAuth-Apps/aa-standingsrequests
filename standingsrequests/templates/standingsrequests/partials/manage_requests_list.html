@@ -2,7 +2,7 @@
 {% load i18n %}
 
 <div class="table-responsive">
-    <table id="tab_requests" class="table table-sm table-hover table-striped">
+    <table id="tab_requests" class="table table-hover table-striped align-middle">
         <thead>
             <tr>
                 <th class="col-md-1">{% translate "Date" %}</th>
@@ -16,11 +16,11 @@
         <tbody>
             {% for contact in requests %}
                 <tr hx-target="this" hx-swap="delete">
-                    <td>
+                    <td class="text-nowrap">
                         {{ contact.request_date|date:DATETIME_FORMAT_HTML }}
                     </td>
-                    <td>
-                        <img src="{{ contact.contact_icon_url }}" class="rounded-circle"/>&nbsp;&nbsp;
+                    <td class="text-nowrap">
+                        <img src="{{ contact.contact_icon_url }}" class="rounded-circle" style="min-width:32px"/>&nbsp;&nbsp;
                         <span class="copy_to_clipboard" role="button" data-text="{{ contact.contact_name }}">
                             {{ contact.contact_name }}&nbsp;<i class="far fa-copy"></i>
                         </span>
@@ -30,8 +30,8 @@
                         <br>
                         {{ contact.alliance_name }}
                     </td>
-                    <td>
-                        <img src="{{ contact.main_character_icon_url }}" class="rounded-circle"/>&nbsp;&nbsp;
+                    <td class="text-nowrap">
+                        <img src="{{ contact.main_character_icon_url }}" class="rounded-circle" style="min-width:32px"/>&nbsp;&nbsp;
                         [{{ contact.main_character_ticker }}] {{ contact.main_character_name }}
                     </td>
                     <td>
