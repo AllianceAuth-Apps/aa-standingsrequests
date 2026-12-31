@@ -1,5 +1,4 @@
 {% extends "standingsrequests/base.html" %}
-{% load static %}
 {% load i18n %}
 
 {% block details %}
@@ -103,11 +102,6 @@
         </div>
     </div>
 {% endblock %}
-
-{% block extra_css %}
-    {{ block.super }}
-    <link rel="stylesheet" href="{% static 'standingsrequests/css/create_requests.css' %}" type="text/css" media="screen">
-{% endblock extra_css %}
 
 {% block extra_javascript %}
     {% include "standingsrequests/bundles/htmx.html" %}

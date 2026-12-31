@@ -1,5 +1,4 @@
 {% extends "standingsrequests/base.html" %}
-{% load static %}
 {% load i18n %}
 
 {% block details %}
@@ -77,7 +76,6 @@
 {% block extra_css %}
     {{ block.super }}
     {% include 'bundles/datatables-css-bs5.html' %}
-    <link rel="stylesheet" href="{% static 'standingsrequests/css/manage.css' %}" type="text/css" media="screen">
 {% endblock extra_css %}
 
 {% block extra_javascript %}

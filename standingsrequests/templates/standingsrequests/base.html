@@ -1,6 +1,5 @@
 {% extends 'allianceauth/base-bs5.html' %}
 {% load i18n %}
-{% load static %}
 {% load navactive %}
 
 {% block page_title %}{{ page_title|striptags }} - {{ app_title }}{% endblock %}
@@ -47,10 +46,6 @@
     {% include "framework/header/page-header.html" with title=page_title %}
     {% block details %}{% endblock %}
 {% endblock %}
-
-{% block extra_css %}
-    <link rel="stylesheet" href="{% static 'standingsrequests/css/global.css' %}" type="text/css" media="screen">
-{% endblock extra_css %}
 
 {% block header_nav_user_character_control %}
     {% comment %}
