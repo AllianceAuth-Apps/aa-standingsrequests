@@ -24,6 +24,20 @@ function rememberLastTab(appID, pageID) {
     if (lastTab) bootstrap.Tab.getOrCreateInstance(lastTab).show();
 }
 
+/**
+ * Copy the text of an element with the class "copy_to_clipboard" on click.
+ * Also works for elements that are added to the page later.
+ */
+function enableCopyToClipboard() {
+    document.addEventListener("click", (event) => {
+        const element = event.target.closest(".copy_to_clipboard");
+        if (!element) return;
+        navigator.clipboard.writeText(element.dataset.text).catch(() => {
+            console.error("Failed to copy to clipboard");
+        });
+    });
+}
+
 /* renders standing columns for datatables */
 function renderStanding ( data, type, row ) {
     if ( type !== "display" ) {

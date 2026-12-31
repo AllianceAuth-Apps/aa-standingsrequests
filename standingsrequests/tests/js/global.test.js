@@ -53,10 +53,22 @@ class FakeStorage {
 }
 
 /** Load global.js like a browser script. */
-function loadGlobalJs({ tabs = [], localStorage = new FakeStorage() } = {}) {
+function loadGlobalJs({
+    tabs = [],
+    localStorage = new FakeStorage(),
+    clickListeners = [],
+    copied = [],
+} = {}) {
     const context = {
         localStorage,
+        navigator: {
+            clipboard: { writeText: async (text) => copied.push(text) },
+        },
         document: {
+            addEventListener: (name, listener) => {
+                assert.equal(name, "click");
+                clickListeners.push(listener);
+            },
             querySelectorAll: (selector) => {
                 assert.equal(selector, '[data-bs-toggle="tab"]');
                 return tabs;
@@ -165,6 +177,34 @@ describe("rememberLastTab", () => {
             ctx.rememberLastTab("app", "page");
             // then
             assert.ok(tabs.every((tab) => !tab.isShown));
+        });
+    }
+});
+
+describe("enableCopyToClipboard", () => {
+    const cases = [
+        {
+            name: "copy the text of the clicked element once",
+            element: { dataset: { text: "Bruce Wayne" } },
+            want: ["Bruce Wayne"],
+        },
+        { name: "ignore clicks on other elements", element: null, want: [] },
+    ];
+    for (const { name, element, want } of cases) {
+        test(`should ${name}`, () => {
+            // given
+            const clickListeners = [];
+            const copied = [];
+            const ctx = loadGlobalJs({ clickListeners, copied });
+            ctx.enableCopyToClipboard();
+            const target = {
+                closest: (selector) =>
+                    selector === ".copy_to_clipboard" ? element : null,
+            };
+            // when
+            for (const listener of clickListeners) listener({ target });
+            // then
+            assert.deepEqual(copied, want);
         });
     }
 });

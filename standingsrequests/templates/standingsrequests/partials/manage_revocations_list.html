@@ -60,16 +60,3 @@
         </tbody>
     </table>
 </div>
-
-<script type="text/javascript">
-    $(document).ready(function () {
-        $(".copy_to_clipboard").click(function(){
-            const text = event.currentTarget.getAttribute("data-text");
-            navigator.clipboard.writeText(text).then(function() {
-                /* clipboard successfully set */
-            }, function() {
-                console.error("Failed to copy to clipboard");
-            });
-        });
-    });
-</script>
