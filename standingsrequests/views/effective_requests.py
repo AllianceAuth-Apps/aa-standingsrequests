@@ -19,6 +19,8 @@ from ._common import add_common_context, compose_standing_requests_data
 
 logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 
+ICON_WITH_TEXT_HTML = '<i class="fas fa-{} fa-fw text-{}" title="{}"></i> {}'
+
 
 @login_required
 @permission_required("standingsrequests.affect_standings")
@@ -58,21 +60,23 @@ def effective_requests_data(request):  # noqa: ARG001
             "sort": req["request_date"].isoformat(),
         }
         req["labels_str"] = ", ".join(req["labels"])
-        scopes_html = (
-            '<i class="fas fa-check fa-fw text-success" title="Has required scopes"></i>'
-            if req["has_scopes"]
-            else '<i class="fas fa-times fa-fw text-danger" title="Does not have required scopes"></i>'
-        )
         req["scopes_state_html"] = format_html(
-            "{} {}", format_html(scopes_html), req["state"]
-        )
-        effective_html = (
-            '<i class="fas fa-check fa-fw text-success" title="Standing Effective"></i>'
-            if req["is_effective"]
-            else '<i class="fas fa-times fa-fw text-danger" title="Standing not effective"></i>'
+            ICON_WITH_TEXT_HTML,
+            *(
+                ("check", "success", "Has required scopes")
+                if req["has_scopes"]
+                else ("times", "danger", "Does not have required scopes")
+            ),
+            req["state"],
         )
         req["effective_html"] = format_html(
-            "{} {}", format_html(effective_html), req["action_by"]
+            ICON_WITH_TEXT_HTML,
+            *(
+                ("check", "success", "Standing Effective")
+                if req["is_effective"]
+                else ("times", "danger", "Standing not effective")
+            ),
+            req["action_by"],
         )
         # remove columns that are not needed to reduce data volume
         del req["request_date"]
