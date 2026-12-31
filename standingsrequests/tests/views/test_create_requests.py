@@ -217,12 +217,6 @@ class TestIndexView(NoSocketsTestCase):
 #         response = create_requests.manage_standings(request)
 #         self.assertEqual(response.status_code, HTTPStatus.OK)
 
-#     def test_user_can_open_accepted_requests(self, mock_esi):
-#         request = self.factory.get(reverse("standingsrequests:effective_requests"))
-#         request.user = self.user_manager
-#         response = create_requests.effective_requests(request)
-#         self.assertEqual(response.status_code, HTTPStatus.OK)
-
 
 @patch(APP_CONFIG_PATH + ".STANDINGS_API_CHARID", STANDINGS_API_CHARID)
 @patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["required_scope"]})
