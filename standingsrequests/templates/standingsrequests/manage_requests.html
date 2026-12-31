@@ -1,4 +1,5 @@
 {% extends "standingsrequests/base.html" %}
+{% load static %}
 {% load i18n %}
 
 {% block details %}
@@ -82,7 +83,7 @@
     {% include "standingsrequests/bundles/htmx.html" %}
     {% include 'bundles/datatables-js-bs5.html' %}
     {% include 'bundles/filterdropdown-js.html' %}
-    {% include "standingsrequests/bundles/helper-js.html" %}
+    <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
         $(document).ready(function () {
             $('#tbl-effective-requests').DataTable({

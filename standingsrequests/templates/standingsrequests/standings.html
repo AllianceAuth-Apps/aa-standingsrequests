@@ -54,38 +54,8 @@
 {% block extra_javascript %}
     {% include 'bundles/datatables-js-bs5.html' %}
     {% include 'bundles/filterdropdown-js.html' %}
-    {% include "standingsrequests/bundles/helper-js.html" %}
+    <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
-
-        /* renders standing columns for datatables */
-        function renderStanding ( data, type, row ) {
-            if ( type !== "display" ) {
-                return data;
-            }
-            else {
-                let symbol;
-                let style;
-
-                if (data < -5) {
-                    symbol = "fas fa-minus-square fa-fw fa-lg";
-                    style = "color:#930404;";
-                } else if (data < 0) {
-                    symbol = "fas fa-minus-square fa-fw fa-lg";
-                    style = "color:#c34704;";
-                } else if (data === 0) {
-                    symbol = "fas fa-equals fa-fw fa-lg";
-                    style = "background:#878787; color:white; font-size:75%";
-                } else if (data <= 5) {
-                    symbol = "fas fa-plus-square fa-fw fa-lg";
-                    style = "color:#2a64c3;";
-                } else {
-                    symbol = "fas fa-plus-square fa-fw fa-lg";
-                    style = "color:#042177;";
-                }
-                return `<i class="${symbol}" style="${style};" title="${data}"></i>`
-            }
-        }
-
         $(document).ready(function () {
             const showMains = JSON.parse(document.getElementById('show-mains-data').textContent);
             let columns = [

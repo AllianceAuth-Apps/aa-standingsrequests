@@ -1,4 +1,5 @@
 {% extends "standingsrequests/base.html" %}
+{% load static %}
 {% load i18n %}
 
 {% block details %}
@@ -105,7 +106,7 @@
 
 {% block extra_javascript %}
     {% include "standingsrequests/bundles/htmx.html" %}
-    {% include "standingsrequests/bundles/helper-js.html" %}
+    <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
         $(document).ready(function () {
             rememberLastTab('standingsrequests', 'create-requests', '#tab-characters')
