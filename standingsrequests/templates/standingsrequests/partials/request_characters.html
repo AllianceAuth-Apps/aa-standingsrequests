@@ -17,7 +17,7 @@
             {% for std in characters %}
                 <tr>
                     <td>
-                        <img src="{{ std.character|character_portrait_url:32 }}" class="img-circle">&nbsp;&nbsp;&nbsp;{{ std.character.character_name }}
+                        <img src="{{ std.character|character_portrait_url:32 }}" class="rounded-circle">&nbsp;&nbsp;&nbsp;{{ std.character.character_name }}
                     </td>
                     <td>
                         [{{ std.character.corporation_ticker }}] {{ std.character.corporation_name }}

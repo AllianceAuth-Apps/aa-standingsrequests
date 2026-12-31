@@ -18,7 +18,7 @@
             {% for st in corps %}
                 <tr>
                     <td>
-                        <img src="{{ st.corp.corporation_id|corporation_logo_url:32 }}" class="img-circle">
+                        <img src="{{ st.corp.corporation_id|corporation_logo_url:32 }}" class="rounded-circle">
                         &nbsp;&nbsp;&nbsp;
                         {{ st.corp.corporation_name }}
                     </td>
