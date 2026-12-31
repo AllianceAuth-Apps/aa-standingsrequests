@@ -1,4 +1,4 @@
-from typing import Optional
+"""Admin site for Standings Requests."""
 
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
@@ -123,7 +123,7 @@ class RequestLogEntryAdmin(admin.ModelAdmin):
         return obj.requested_for.html()
 
     @admin.display(ordering="reason")
-    def _reason(self, obj: RequestLogEntry) -> Optional[str]:
+    def _reason(self, obj: RequestLogEntry) -> str | None:
         reason_obj = StandingRequest.Reason(obj.reason)
         return None if reason_obj is StandingRequest.Reason.NONE else reason_obj.label
 

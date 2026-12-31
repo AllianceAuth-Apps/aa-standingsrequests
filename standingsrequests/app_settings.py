@@ -1,3 +1,5 @@
+"""Settings for Standings Requests."""
+
 from django.conf import settings
 
 from app_utils.django import clean_setting

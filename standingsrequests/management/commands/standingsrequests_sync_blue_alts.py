@@ -1,3 +1,5 @@
+"""Command for creating standing requests for alts with standing in-game."""
+
 from django.core.management.base import BaseCommand
 
 from standingsrequests.models import ContactSet
@@ -9,6 +11,8 @@ def get_input(text):
 
 
 class Command(BaseCommand):
+    """Create standing requests for alts, which already have standing in-game."""
+
     help = "Create standing request for alts with standing in game"
 
     def _create_requests(self):
@@ -18,6 +22,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Created a total of {created_counter} standing requests.")
 
     def handle(self, *args, **options):
+        """Run the command after asking the user for confirmation."""
         self.stdout.write(
             "This command will automatically create accepted standings requests for "
             "alt characters on Auth that already have blue standing in-game."

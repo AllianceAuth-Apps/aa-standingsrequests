@@ -1,3 +1,5 @@
+"""View decorators for Standings Requests."""
+
 from functools import wraps
 
 from esi.decorators import _check_callback

@@ -1,3 +1,5 @@
+"""Helper for characters unknown to Auth."""
+
 from allianceauth.eveonline.evelinks import eveimageserver
 
 from standingsrequests.constants import DEFAULT_IMAGE_SIZE
@@ -13,6 +15,7 @@ class EveCharacterHelper:
     user = None
 
     def __init__(self, character_id):
+        """Load the character from its stored affiliation (if any)."""
         from standingsrequests.models import CharacterAffiliation
 
         self.character_id = int(character_id)
@@ -39,4 +42,5 @@ class EveCharacterHelper:
         self.alliance_name = assoc.alliance.name if assoc and assoc.alliance else None
 
     def portrait_url(self, size: int = DEFAULT_IMAGE_SIZE) -> str:
+        """Return the URL of the character portrait."""
         return eveimageserver.character_portrait_url(self.character_id, size)

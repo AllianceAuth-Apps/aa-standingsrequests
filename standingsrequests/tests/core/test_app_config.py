@@ -1,4 +1,4 @@
-from typing import List, NamedTuple
+from typing import NamedTuple
 from unittest.mock import patch
 
 from eveuniverse.tests.testdata.factories_2 import (
@@ -82,8 +82,8 @@ class TestIsCharacterAMember(NoSocketsTestCase):
 
         class Case(NamedTuple):
             name: str
-            corp_ids: List[int]
-            alliance_ids: List[int]
+            corp_ids: list[int]
+            alliance_ids: list[int]
             want: bool
 
         cases = [
@@ -95,14 +95,12 @@ class TestIsCharacterAMember(NoSocketsTestCase):
         ]
 
         for tc in cases:
-            with self.subTest(name=tc.name):
-                with (
-                    patch(MODULE_PATH + ".STR_CORP_IDS", tc.corp_ids),
-                    patch(MODULE_PATH + ".STR_ALLIANCE_IDS", tc.alliance_ids),
-                ):
-                    self.assertEqual(
-                        app_config.is_character_a_member(character), tc.want
-                    )
+            with (
+                self.subTest(name=tc.name),
+                patch(MODULE_PATH + ".STR_CORP_IDS", tc.corp_ids),
+                patch(MODULE_PATH + ".STR_ALLIANCE_IDS", tc.alliance_ids),
+            ):
+                self.assertEqual(app_config.is_character_a_member(character), tc.want)
 
 
 class TestGetRequiredScopesForState(NoSocketsTestCase):

@@ -1,8 +1,8 @@
-# pylint: disable = redefined-builtin
+"""Managers and querysets for Standings Requests."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
@@ -46,6 +46,7 @@ class EsiContactsContainer:
 
     class EsiLabel:
         def __init__(self, json):
+            """Initialize a label from ESI data."""
             self.id = json["label_id"]
             self.name = json["label_name"]
 
@@ -57,10 +58,11 @@ class EsiContactsContainer:
 
     class EsiContact:
         def __init__(self, json, labels, names_info):
+            """Initialize a contact from ESI data."""
             self.id = json["contact_id"]
-            self.name = names_info[self.id] if self.id in names_info else ""
+            self.name = names_info.get(self.id, "")
             self.standing = json["standing"]
-            self.in_watchlist = json["in_watchlist"] if "in_watchlist" in json else None
+            self.in_watchlist = json.get("in_watchlist")
             self.label_ids = (
                 json["label_ids"]
                 if "label_ids" in json and json["label_ids"] is not None
@@ -76,6 +78,7 @@ class EsiContactsContainer:
             return str(self)
 
     def __init__(self, token, owner_character):
+        """Fetch contacts and labels from ESI."""
         self.contacts = []
         self.labels = []
 
@@ -111,7 +114,7 @@ class EsiContactsContainer:
             contacts = [x.model_dump() for x in objs]
 
         else:
-            raise NotImplementedError()
+            raise NotImplementedError
 
         logger.debug("Got %d contacts in total", len(contacts))
         entity_ids = [contact["contact_id"] for contact in contacts]
@@ -123,7 +126,9 @@ class EsiContactsContainer:
 
 
 class ContactSetManager(models.Manager):
-    def create_new_from_api(self) -> Optional[ContactSet]:
+    """Manager for contact sets."""
+
+    def create_new_from_api(self) -> ContactSet | None:
         """fetches contacts with standings for configured alliance
         or corporation from ESI and stores them as newly created ContactSet
 
@@ -191,18 +196,26 @@ class ContactSetManager(models.Manager):
 
 
 class ContactQuerySet(models.QuerySet):
+    """Queryset for contacts."""
+
     def filter_characters(self):
+        """Return characters only."""
         return self.filter(eve_entity__category=EveEntity.CATEGORY_CHARACTER)
 
     def filter_corporations(self):
+        """Return corporations only."""
         return self.filter(eve_entity__category=EveEntity.CATEGORY_CORPORATION)
 
     def filter_alliances(self):
+        """Return alliances only."""
         return self.filter(eve_entity__category=EveEntity.CATEGORY_ALLIANCE)
 
 
 class AbstractStandingsRequestQuerySet(models.QuerySet):
+    """Queryset for standing requests and revocations."""
+
     def annotate_is_pending(self) -> models.QuerySet:
+        """Annotate whether a request is waiting for a standing manager."""
         return self.annotate(
             is_pending_annotated=Case(
                 When(Q(action_date__isnull=True) & Q(is_effective=False), then=True),
@@ -212,6 +225,7 @@ class AbstractStandingsRequestQuerySet(models.QuerySet):
         )
 
     def annotate_is_actioned(self) -> models.QuerySet:
+        """Annotate whether a request is actioned, but not yet effective."""
         return self.annotate(
             is_actioned_annotated=Case(
                 When(Q(action_date__isnull=False) & Q(is_effective=False), then=True),
@@ -305,24 +319,23 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
                     "contact_name": contact.name,
                 },
             )
-        elif standing_request.is_standing_revocation:
-            if standing_request.user:
-                notify(
-                    user=standing_request.user,
-                    title=f"{__title__}: Standing with {contact.name} revoked",
-                    message=_(
-                        "'%(organization_name)s' no longer has "
-                        "standing with your "
-                        "%(contact_category)s '%(contact_name)s'. "
-                        "Please also update the standing of "
-                        "your %(contact_category)s accordingly."
-                    )
-                    % {
-                        "organization_name": organization_name,
-                        "contact_category": contact.category,
-                        "contact_name": contact.name,
-                    },
+        elif standing_request.is_standing_revocation and standing_request.user:
+            notify(
+                user=standing_request.user,
+                title=f"{__title__}: Standing with {contact.name} revoked",
+                message=_(
+                    "'%(organization_name)s' no longer has "
+                    "standing with your "
+                    "%(contact_category)s '%(contact_name)s'. "
+                    "Please also update the standing of "
+                    "your %(contact_category)s accordingly."
                 )
+                % {
+                    "organization_name": organization_name,
+                    "contact_category": contact.category,
+                    "contact_name": contact.name,
+                },
+            )
 
     def _removing_effective_standing(self, standing_request: AbstractStandingsRequest):
         from standingsrequests.models import StandingRevocation
@@ -388,6 +401,8 @@ AbstractStandingsRequestManager = _AbstractStandingsRequestManagerBase.from_quer
 
 
 class StandingRequestManager(AbstractStandingsRequestManager):
+    """Manager for standing requests."""
+
     def validate_requests(self) -> int:
         """Validate all StandingsRequests and check
         that the user requesting them has permission and has API keys
@@ -546,12 +561,14 @@ class StandingRequestManager(AbstractStandingsRequestManager):
 
 
 class StandingRevocationManager(AbstractStandingsRequestManager):
+    """Manager for standing revocations."""
+
     def add_revocation(
         self,
         contact_id: int,
         contact_type: str,
-        user: Optional[User] = None,
-        reason: Optional[AbstractStandingsRequest.Reason] = None,
+        user: User | None = None,
+        reason: AbstractStandingsRequest.Reason | None = None,
     ) -> object:
         """Add a new standings revocation
 
@@ -591,6 +608,8 @@ class StandingRevocationManager(AbstractStandingsRequestManager):
 
 
 class CharacterAffiliationManager(models.Manager):
+    """Manager for character affiliations."""
+
     def update_eve_character_relations(self) -> None:
         """Update links to eve character in auth if any"""
 
@@ -710,7 +729,10 @@ class CharacterAffiliationManager(models.Manager):
 
 
 class CorporationDetailsManager(models.Manager):
+    """Manager for corporation details."""
+
     def corporation_ids_from_contacts(self) -> set:
+        """Return IDs of all corporations related to contacts."""
         from standingsrequests.models import Contact
 
         contact_corporation_ids = set(
@@ -727,7 +749,7 @@ class CorporationDetailsManager(models.Manager):
         all_ids.discard(None)
         return all_ids
 
-    def update_or_create_from_esi(self, id: int) -> Tuple[Any, bool]:
+    def update_or_create_from_esi(self, id: int) -> tuple[Any, bool]:
         """Updates or create an obj from ESI"""
         logger.info("%s: Fetching corporation from ESI", id)
         obj = esi.client.Corporation.GetCorporationsCorporationId(
@@ -768,28 +790,32 @@ class FrozenQuerySetMixin:
     """Ensures the update method can not be used."""
 
     def update(self, **kwargs) -> int:
+        """Prevent updates, because the objects are frozen."""
         raise RuntimeError("Update not allowed for this model.")
 
 
 class RequestLogEntryQuerySet(FrozenQuerySetMixin, models.QuerySet):
-    pass
+    """Queryset for request log entries."""
 
 
 class RequestLogEntryManagerBase(models.Manager):
+    """Base manager for request log entries."""
+
     # TODO: This method should be called as tasks, and entities should be resolved
     def create_from_standing_request(
         self,
         standing_request: AbstractStandingsRequest,
         action: RequestLogEntry.Action,
         action_by: User,
-    ) -> Optional[Any]:
+    ) -> Any | None:
+        """Create a log entry for an action on a request or revocation."""
         from standingsrequests.models import FrozenAlt, FrozenAuthUser, RequestLogEntry
 
         requested_for: FrozenAlt = (
             FrozenAlt.objects.get_or_create_from_standing_request(standing_request)[0]
         )
         if action_by:
-            action_by_obj: Optional[FrozenAuthUser] = (
+            action_by_obj: FrozenAuthUser | None = (
                 FrozenAuthUser.objects.get_or_create_from_user(action_by)[0]
             )
         else:
@@ -824,11 +850,14 @@ RequestLogEntryManager = RequestLogEntryManagerBase.from_queryset(
 
 
 class FrozenAuthUserQuerySet(FrozenQuerySetMixin, models.QuerySet):
-    pass
+    """Queryset for frozen users."""
 
 
 class FrozenAuthUserManagerBase(models.Manager):
-    def get_or_create_from_user(self, user: User) -> Tuple[Any, bool]:
+    """Base manager for frozen users."""
+
+    def get_or_create_from_user(self, user: User) -> tuple[Any, bool]:
+        """Get or create a frozen copy with the current affiliations of a user."""
         main_character = user.profile.main_character
         if main_character:
             character_id = main_character.character_id
@@ -884,13 +913,16 @@ FrozenAuthUserManager = FrozenAuthUserManagerBase.from_queryset(FrozenAuthUserQu
 
 
 class FrozenAltQuerySet(FrozenQuerySetMixin, models.QuerySet):
-    pass
+    """Queryset for frozen alts."""
 
 
 class FrozenAltManagerBase(models.Manager):
+    """Base manager for frozen alts."""
+
     def get_or_create_from_standing_request(
         self, standing_request: AbstractStandingsRequest
-    ) -> Tuple[Any, bool]:
+    ) -> tuple[Any, bool]:
+        """Get or create a frozen copy of the contact of a request."""
         eve_entity, _ = EveEntity.objects.get_or_create(id=standing_request.contact_id)
 
         if standing_request.is_character:
@@ -927,7 +959,7 @@ class FrozenAltManagerBase(models.Manager):
                 faction = None
 
         else:
-            raise NotImplementedError()
+            raise NotImplementedError
 
         return self.get_or_create(
             character=character,

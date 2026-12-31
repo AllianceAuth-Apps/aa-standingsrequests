@@ -1,5 +1,8 @@
+"""Helper for fetching corporations from ESI."""
+
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Iterable, List, Optional
+from typing import Optional
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -19,13 +22,18 @@ from standingsrequests.providers import esi
 logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 
 MAX_WORKERS = 10
+NPC_CORPORATION_ID_START = 1_000_000
+NPC_CORPORATION_ID_END = 2_000_000
 
 
 class EveCorporationHelper:
+    """A corporation fetched from ESI, which may be cached."""
+
     CACHE_PREFIX = "STANDINGS_REQUESTS_EVECORPORATION_"
     CACHE_TIME = 60 * 60  # 60 minutes
 
     def __init__(self, **kwargs):
+        """Initialize a corporation from its attributes."""
         self.corporation_id = int(kwargs.get("corporation_id", 0))
         self.corporation_name = kwargs.get("corporation_name")
         self.ticker = kwargs.get("ticker")
@@ -49,6 +57,8 @@ class EveCorporationHelper:
             and self.alliance_name == o.alliance_name
         )
 
+    __hash__ = None  # mutable, so not hashable
+
     @property
     def is_npc(self) -> bool:
         """returns true if this corporation is an NPC, else false"""
@@ -57,9 +67,10 @@ class EveCorporationHelper:
     @staticmethod
     def corporation_is_npc(corporation_id: int) -> bool:
         """returns true if this corporation is an NPC, else false"""
-        return 1000000 <= corporation_id <= 2000000
+        return NPC_CORPORATION_ID_START <= corporation_id <= NPC_CORPORATION_ID_END
 
     def logo_url(self, size: int = DEFAULT_IMAGE_SIZE) -> str:
+        """Return the URL of the corporation logo."""
         return eveimageserver.corporation_logo_url(self.corporation_id, size)
 
     def member_tokens_count_for_user(
@@ -139,6 +150,7 @@ class EveCorporationHelper:
     def fetch_corporation_from_api(
         cls, corporation_id: int
     ) -> Optional["EveCorporationHelper"]:
+        """Fetch a corporation from ESI. Return None on HTTP errors."""
         logger.debug(
             "Attempting to fetch corporation from ESI with id %s", corporation_id
         )
@@ -168,7 +180,7 @@ class EveCorporationHelper:
     @classmethod
     def get_many_by_id(
         cls, corporation_ids: Iterable[int]
-    ) -> List["EveCorporationHelper"]:
+    ) -> list["EveCorporationHelper"]:
         """Returns multiple corporations by ID
 
         Fetches requested corporations from cache or API as needed.

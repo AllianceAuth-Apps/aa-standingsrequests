@@ -1,3 +1,5 @@
+"""Constants for Standings Requests."""
+
 import enum
 
 from django.db.models import TextChoices
@@ -7,6 +9,8 @@ DATETIME_FORMAT_PY = "%Y-%m-%d %H:%M"
 
 
 class OperationMode(TextChoices):
+    """Entity type which is the source of the standings."""
+
     ALLIANCE = "alliance"
     CORPORATION = "corporation"
 

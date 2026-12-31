@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from django.contrib.auth.models import User
 from django.db.models import QuerySet
@@ -36,18 +36,16 @@ def label_with_icon(icon_url: str, text: str):
     )
 
 
-def add_common_context(request, context: dict) -> dict:
+def add_common_context(context: dict) -> dict:
     """adds the common context used by all view"""
     new_context = {
-        **{
-            "app_title": __title__,
-            "operation_mode": str(app_config.operation_mode()),
-            "pending_total_count": (
-                StandingRequest.objects.pending_requests().count()
-                + StandingRevocation.objects.pending_requests().count()
-            ),
-            "DATETIME_FORMAT_HTML": DATETIME_FORMAT_HTML,
-        },
+        "app_title": __title__,
+        "operation_mode": str(app_config.operation_mode()),
+        "pending_total_count": (
+            StandingRequest.objects.pending_requests().count()
+            + StandingRevocation.objects.pending_requests().count()
+        ),
+        "DATETIME_FORMAT_HTML": DATETIME_FORMAT_HTML,
         **context,
     }
     return new_context
@@ -93,10 +91,10 @@ class OrganizationInfo:
 
     contact_name: str = ""
     contact_icon_url: str = ""
-    corporation_id: Optional[int] = None
+    corporation_id: int | None = None
     corporation_name: str = ""
     corporation_ticker: str = ""
-    alliance_id: int = Optional[None]
+    alliance_id: int | None = None
     alliance_name: str = ""
     has_scopes: bool = False
 
@@ -122,8 +120,8 @@ class OrganizationInfo:
     def create(
         cls,
         quick_check: bool,
-        eve_characters: Dict[int, EveCharacter],
-        eve_corporations: Dict[int, EveCorporationHelper],
+        eve_characters: dict[int, EveCharacter],
+        eve_corporations: dict[int, EveCorporationHelper],
         req: AbstractStandingsRequest,
     ) -> "OrganizationInfo":
         if req.is_character:
@@ -189,7 +187,7 @@ class OrganizationInfo:
 
 def compose_standing_requests_data(
     requests_qs: QuerySet, quick_check: bool = False
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Compose list of standings requests or revocations based and return them.
 
     Args:
@@ -248,7 +246,7 @@ def compose_standing_requests_data(
 # TODO: remove EveCorporation usage
 def _preload_eve_corporations(
     requests_qs: QuerySet,
-) -> Dict[int, EveCorporationHelper]:
+) -> dict[int, EveCorporationHelper]:
     corporation_ids = requests_qs.filter(
         contact_type_id=ContactTypeId.CORPORATION
     ).values_list("contact_id", flat=True)
@@ -260,7 +258,7 @@ def _preload_eve_corporations(
     return eve_corporations
 
 
-def _preload_eve_characters(requests_qs: QuerySet) -> Dict[int, EveCharacter]:
+def _preload_eve_characters(requests_qs: QuerySet) -> dict[int, EveCharacter]:
     eve_characters = EveCharacter.objects.filter(
         character_id__in=(
             requests_qs.exclude(contact_type_id=ContactTypeId.CORPORATION).values_list(
@@ -273,7 +271,7 @@ def _preload_eve_characters(requests_qs: QuerySet) -> Dict[int, EveCharacter]:
     return result
 
 
-def _identify_contacts(eve_characters, eve_corporations) -> Dict[int, Contact]:
+def _identify_contacts(eve_characters, eve_corporations) -> dict[int, Contact]:
     try:
         contact_set = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
@@ -290,8 +288,8 @@ def _identify_contacts(eve_characters, eve_corporations) -> Dict[int, Contact]:
 
 
 def _fetch_labels(
-    contacts: Dict[int, Contact], req: AbstractStandingsRequest
-) -> List[str]:
+    contacts: dict[int, Contact], req: AbstractStandingsRequest
+) -> list[str]:
     try:
         my_contact = contacts[req.contact_id]
     except KeyError:

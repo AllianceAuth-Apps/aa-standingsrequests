@@ -1,3 +1,5 @@
+"""Views for current standings."""
+
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import QuerySet
@@ -27,6 +29,7 @@ logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 @login_required
 @permission_required("standingsrequests.request_standings")
 def standings(request):
+    """Render the page with all current standings."""
     try:
         contact_set = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
@@ -55,7 +58,7 @@ def standings(request):
     return render(
         request,
         "standingsrequests/standings.html",
-        add_common_context(request, context),
+        add_common_context(context),
     )
 
 
@@ -63,6 +66,7 @@ def standings(request):
 @login_required
 @permission_required("standingsrequests.request_standings")
 def character_standings_data(request):
+    """Return standings of characters as JSON."""
     try:
         contacts = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
@@ -166,6 +170,7 @@ def _identify_character_assoc(contact):
 @login_required
 @permission_required("standingsrequests.download")
 def download_pilot_standings(request):
+    """Return standings as CSV file."""
     logger.info("download_pilot_standings called by %s", request.user)
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = 'attachment; filename="standings.csv"'
@@ -256,6 +261,7 @@ def download_pilot_standings(request):
 @login_required
 @permission_required("standingsrequests.request_standings")
 def corporation_standings_data(request):
+    """Return standings of corporations as JSON."""
     try:
         contacts = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
@@ -363,7 +369,8 @@ def _identify_corporation_main(standings_requests, contact):
 @cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.request_standings")
-def alliance_standings_data(request):
+def alliance_standings_data(request):  # noqa: ARG001
+    """Return standings of alliances as JSON."""
     try:
         contacts = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:

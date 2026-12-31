@@ -34,9 +34,9 @@ class TestTokenRequiredByState(NoSocketsTestCase):
         request.session.save()
         return request
 
-    def _generate_post_request(self, data={}, user=None):
-        request = self.factory.post("https://www.example.com/my_view/", data)
-        request.user = self.user if not user else user
+    def _generate_post_request(self, data=None, user=None):
+        request = self.factory.post("https://www.example.com/my_view/", data or {})
+        request.user = user if user else self.user
         middleware = SessionMiddleware(Mock())
         middleware.process_request(request)
         request.session.save()

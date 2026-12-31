@@ -1,7 +1,5 @@
 """API for current configuration from settings."""
 
-from typing import List, Optional, Set
-
 from eveuniverse.models import EveEntity
 
 from allianceauth.eveonline.models import EveCharacter
@@ -29,7 +27,7 @@ def owner_character() -> EveCharacter:
         return EveCharacter.objects.create_character(STANDINGS_API_CHARID)
 
 
-def standings_source_entity() -> Optional[EveEntity]:
+def standings_source_entity() -> EveEntity | None:
     """Returns the entity that all standings are fetched from.
 
     When in alliance mode and character has no alliance, then return None
@@ -46,7 +44,7 @@ def standings_source_entity() -> Optional[EveEntity]:
         obj, _ = EveEntity.objects.get_or_create_esi(id=character.corporation_id)
         return obj
 
-    raise NotImplementedError()
+    raise NotImplementedError
 
 
 def is_character_a_member(character: EveCharacter) -> bool:
@@ -57,25 +55,24 @@ def is_character_a_member(character: EveCharacter) -> bool:
     )
 
 
-def corporation_ids() -> Set[int]:
+def corporation_ids() -> set[int]:
     """Return corporation IDs, which belong the configured organization."""
     result = {int(org_id) for org_id in list(STR_CORP_IDS)}
     return result
 
 
-def alliance_ids() -> Set[int]:
+def alliance_ids() -> set[int]:
     """Return alliance IDs, which belong to the configured organization."""
     result = {int(org_id) for org_id in list(STR_ALLIANCE_IDS)}
     return result
 
 
-def required_scopes_for_state(state_name: str) -> List[str]:
+def required_scopes_for_state(state_name: str) -> list[str]:
     """Return list of required scopes for a state given by state_name.
 
     Returns empty when no scopes are defined for the given state.
     """
-    state_name = "" if not state_name else state_name
-    return SR_REQUIRED_SCOPES[state_name] if state_name in SR_REQUIRED_SCOPES else []
+    return SR_REQUIRED_SCOPES.get(state_name or "", [])
 
 
 def required_esi_scope() -> str:
@@ -86,4 +83,4 @@ def required_esi_scope() -> str:
     if operation_mode() is OperationMode.CORPORATION:
         return "esi-corporations.read_contacts.v1"
 
-    raise NotImplementedError()
+    raise NotImplementedError

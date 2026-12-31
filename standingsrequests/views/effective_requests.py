@@ -1,3 +1,5 @@
+"""Views for effective standing requests."""
+
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -21,6 +23,7 @@ logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 @login_required
 @permission_required("standingsrequests.affect_standings")
 def effective_requests(request):
+    """Render the page with all effective requests."""
     requests_count = (
         StandingRequest.objects.filter(is_effective=True)
         .select_related("user__profile")
@@ -34,14 +37,15 @@ def effective_requests(request):
     return render(
         request,
         "standingsrequests/effective_requests.html",
-        add_common_context(request, context),
+        add_common_context(context),
     )
 
 
 @cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.affect_standings")
-def effective_requests_data(request):
+def effective_requests_data(request):  # noqa: ARG001
+    """Return all effective requests as JSON."""
     requests = (
         StandingRequest.objects.filter(is_effective=True)
         .select_related("user__profile")

@@ -1,3 +1,5 @@
+"""Views for the admin site."""
+
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
@@ -10,6 +12,7 @@ from standingsrequests.tasks import update_all
 @login_required
 @staff_member_required
 def admin_changeset_update_now(request):
+    """Start updating all standings and affiliations."""
     update_all.delay(user_pk=request.user.pk)
     messages.info(
         request,

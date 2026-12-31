@@ -1,5 +1,7 @@
+"""Models for Standings Requests."""
+
 import datetime as dt
-from typing import List, Optional, Set
+from typing import Optional
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
@@ -40,6 +42,7 @@ class FrozenModelMixin:
     """Objects of this model type can only be created, but not updated."""
 
     def save(self: models.Model, *args, **kwargs) -> None:
+        """Save a new object. Raises RuntimeError for existing ones."""
         if self.pk is None:
             super().save(*args, **kwargs)
         else:
@@ -49,7 +52,7 @@ class FrozenModelMixin:
 class GatherEntityIdsMixin:
     """Add ability to gather all entity IDs from foreign keys of an object."""
 
-    def entity_ids(self: models.Model) -> Set[int]:
+    def entity_ids(self: models.Model) -> set[int]:
         """Return all entity IDs in this object and ignore fields, which are None.
 
         The relevant fields are automatically detected.
@@ -137,8 +140,7 @@ class ContactSet(models.Model):
                     sr, RequestLogEntry.Action.CONFIRMED, None
                 )
                 logger.info(
-                    "Generated standings request for blue alt %s "
-                    "belonging to user %s.",
+                    "Generated standings request for blue alt %s belonging to user %s.",
                     alt,
                     user,
                 )
@@ -197,18 +199,22 @@ class Contact(models.Model):
 
     @property
     def name(self) -> str:
+        """Return the name of the contact."""
         return self.eve_entity.name
 
     @property
     def contact_id(self) -> int:
+        """Return the Eve ID of the contact."""
         return self.eve_entity.id
 
     @property
     def is_standing_satisfied(self) -> bool:
+        """Return True if the standing satisfies a standing request."""
         return StandingRequest.is_standing_satisfied(self.standing)
 
     @cached_property
-    def labels_sorted(self) -> List[str]:
+    def labels_sorted(self) -> list[str]:
+        """Return the names of all labels in alphabetical order."""
         return sorted([label.name for label in self.labels.all()])
 
 
@@ -277,6 +283,9 @@ class AbstractStandingsRequest(models.Model):
             ("request_standings", "User can request standings."),
         )
 
+    def __str__(self) -> str:
+        return f"{self._meta.verbose_name} for contact {self.contact_id}"
+
     def __repr__(self) -> str:
         try:
             user_str = f", user='{self.user}'"
@@ -290,30 +299,37 @@ class AbstractStandingsRequest(models.Model):
 
     @property
     def is_character(self) -> bool:
+        """Return True if this is for a character."""
         return ContactTypeId(self.contact_type_id).is_character
 
     @property
     def is_corporation(self) -> bool:
+        """Return True if this is for a corporation."""
         return ContactTypeId(self.contact_type_id).is_corporation
 
     @property
     def is_actioned(self) -> bool:
+        """Return True if actioned by a manager, but not yet effective."""
         return self.action_date is not None and not self.is_effective
 
     @property
     def is_pending(self) -> bool:
+        """Return True if waiting for a standing manager."""
         return self.action_date is None and self.is_effective is False
 
     @property
     def is_standing_request(self) -> bool:
+        """Return True if this is a standing request."""
         return isinstance(self, StandingRequest)
 
     @property
     def is_standing_revocation(self) -> bool:
+        """Return True if this is a standing revocation."""
         return isinstance(self, StandingRevocation)
 
     @classmethod
     def is_standing_satisfied(cls, standing: float) -> bool:
+        """Return True if a standing is in the range expected by this class."""
         if standing is not None:
             result = (
                 cls.EXPECT_STANDING_GTEQ <= float(standing) <= cls.EXPECT_STANDING_LTEQ
@@ -324,6 +340,7 @@ class AbstractStandingsRequest(models.Model):
 
     @classmethod
     def contact_type_2_id(cls, contact_type) -> int:
+        """Return the type ID for a contact type."""
         if contact_type == cls.ContactType.CHARACTER:
             return ContactTypeId.character_id()
 
@@ -334,6 +351,7 @@ class AbstractStandingsRequest(models.Model):
 
     @classmethod
     def contact_id_2_type(cls, contact_type_id) -> str:
+        """Return the contact type for a type ID."""
         if contact_type_id in ContactTypeId.character_ids():
             return cls.ContactType.CHARACTER.value
 
@@ -375,7 +393,7 @@ class AbstractStandingsRequest(models.Model):
         logger.debug("Standing NOT satisfied for %d", self.contact_id)
         return False
 
-    def mark_effective(self, date: Optional[dt.datetime] = None):
+    def mark_effective(self, date: dt.datetime | None = None):
         """
         Marks a standing as effective (standing exists in game)
         from the current or supplied TZ aware datetime
@@ -390,7 +408,7 @@ class AbstractStandingsRequest(models.Model):
     def mark_actioned(
         self,
         user,
-        date: Optional[dt.datetime] = None,
+        date: dt.datetime | None = None,
         reason: Optional["AbstractStandingsRequest.Reason"] = None,
     ):
         """
@@ -400,7 +418,6 @@ class AbstractStandingsRequest(models.Model):
         :param date: TZ aware datetime object of when the action was taken
         :return:
         """
-        # pylint: disable = unidiomatic-typecheck
         if type(self) is AbstractStandingsRequest:
             raise RuntimeError("Can not be called from abstract")
 
@@ -408,7 +425,7 @@ class AbstractStandingsRequest(models.Model):
         self.action_by = user
         self.action_date = date if date else now()
         if reason:
-            self.reason = reason  # pylint: disable = attribute-defined-outside-init
+            self.reason = reason
         self.save()
 
     def check_actioned_timeout(self):
@@ -496,7 +513,7 @@ class StandingRequest(AbstractStandingsRequest):
         if self.is_corporation:
             return self._remove_corporation_request()
 
-        raise NotImplementedError()
+        raise NotImplementedError
 
     def _remove_character_standing(self) -> bool:
         """Remove effective character standing for user if possible."""
@@ -572,8 +589,7 @@ class StandingRequest(AbstractStandingsRequest):
             # Check if theres not already a revocation pending
             if not StandingRevocation.objects.has_pending_request(self.contact_id):
                 logger.debug(
-                    "Adding revocation for deleted request "
-                    "with contact_id %d type %s",
+                    "Adding revocation for deleted request with contact_id %d type %s",
                     self.contact_id,
                     self.contact_type_id,
                 )
@@ -661,7 +677,7 @@ class CharacterAffiliation(GatherEntityIdsMixin, models.Model):
         return self.character.name
 
     @cached_property
-    def character_name(self) -> Optional[str]:
+    def character_name(self) -> str | None:
         """Return character name for main."""
         return self.character.name if self.character.name else None
 
@@ -707,6 +723,8 @@ class CorporationDetails(GatherEntityIdsMixin, models.Model):
 
 
 class RequestLogEntry(FrozenModelMixin, models.Model):
+    """A log entry for an action on a standing request or revocation."""
+
     class Action(models.TextChoices):
         CONFIRMED = "CN", _("confirmed")
         REJECTED = "RJ", _("rejected")
@@ -829,10 +847,12 @@ class FrozenAlt(GatherEntityIdsMixin, FrozenModelMixin, models.Model):
 
     @property
     def is_character(self) -> bool:
+        """Return True if this is a character."""
         return self.category == self.Category.CHARACTER
 
     @property
     def is_corporation(self) -> bool:
+        """Return True if this is a corporation."""
         return self.category == self.Category.CORPORATION
 
     def html(self) -> str:

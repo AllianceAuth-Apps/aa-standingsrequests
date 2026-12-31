@@ -1,4 +1,4 @@
-from typing import Set
+"""Views for creating and removing standing requests."""
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
@@ -45,6 +45,7 @@ def index_view(request):
 @login_required
 @permission_required(StandingRequest.REQUEST_PERMISSION_NAME)
 def create_requests(request):
+    """Render the page with the own requests of a user."""
     organization = app_config.standings_source_entity()
     try:
         main_char_id = request.user.profile.main_character.character_id
@@ -62,20 +63,19 @@ def create_requests(request):
     return render(
         request,
         "standingsrequests/create_requests.html",
-        add_common_context(request, context),
+        add_common_context(context),
     )
 
 
 @login_required
 @permission_required(StandingRequest.REQUEST_PERMISSION_NAME)
 def request_characters(request):
+    """Render the list of characters a user can request standings for."""
     logger.debug("Start request_characters request")
     try:
         contact_set = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
-        return render(
-            request, "standingsrequests/error.html", add_common_context(request, {})
-        )
+        return render(request, "standingsrequests/error.html", add_common_context({}))
 
     eve_characters = _make_eve_characters_map(request)
     characters_with_standing = {
@@ -118,7 +118,7 @@ def request_characters(request):
     return render(
         request,
         "standingsrequests/partials/request_characters.html",
-        add_common_context(request, context),
+        add_common_context(context),
     )
 
 
@@ -174,13 +174,12 @@ def _make_eve_characters_map(request):
 @login_required
 @permission_required(StandingRequest.REQUEST_PERMISSION_NAME)
 def request_corporations(request):
+    """Render the list of corporations a user can request standings for."""
     logger.debug("Start request_characters request")
     try:
         contact_set = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
-        return render(
-            request, "standingsrequests/error.html", add_common_context(request, {})
-        )
+        return render(request, "standingsrequests/error.html", add_common_context({}))
 
     corporation_ids = _calc_corporation_ids(request.user)
     corporations_standing_requests = {
@@ -223,7 +222,7 @@ def request_corporations(request):
     return render(
         request,
         "standingsrequests/partials/request_corporations.html",
-        add_common_context(request, context),
+        add_common_context(context),
     )
 
 
@@ -269,7 +268,7 @@ def _create_corporation_row(
     return result
 
 
-def _calc_corporation_ids(user: User) -> Set[int]:
+def _calc_corporation_ids(user: User) -> set[int]:
     eve_characters_qs = EveCharacter.objects.filter(
         character_ownership__user=user
     ).select_related("character_ownership__user")
@@ -303,26 +302,25 @@ def request_character_standing(request: HttpRequest, character_id: int):
     if result is CreateCharacterRequestResult.NO_ERROR:
         update_associations_api.delay()
 
+    elif result is CreateCharacterRequestResult.CHARACTER_IS_MISSING_SCOPES:
+        messages.error(
+            request,
+            _("You character %s is missing scopes.") % character.character_name,
+        )
+    elif result is CreateCharacterRequestResult.USER_IS_NOT_OWNER:
+        messages.error(
+            request,
+            _("You are not the owner of character %s.") % character.character_name,
+        )
     else:
-        if result is CreateCharacterRequestResult.CHARACTER_IS_MISSING_SCOPES:
-            messages.error(
-                request,
-                _("You character %s is missing scopes.") % character.character_name,
+        messages.error(
+            request,
+            _(
+                "An unexpected error occurred when trying to process "
+                "your standing request for %s. Please try again."
             )
-        elif result is CreateCharacterRequestResult.USER_IS_NOT_OWNER:
-            messages.error(
-                request,
-                _("You are not the owner of character %s.") % character.character_name,
-            )
-        else:
-            messages.error(
-                request,
-                _(
-                    "An unexpected error occurred when trying to process "
-                    "your standing request for %s. Please try again."
-                )
-                % character.character_name,
-            )
+            % character.character_name,
+        )
 
     return redirect("standingsrequests:create_requests")
 
@@ -405,6 +403,7 @@ def remove_corp_standing(request: HttpRequest, corporation_id: int):
 @permission_required("standingsrequests.affect_standings")
 @token_required(new=False, scopes=app_config.required_esi_scope())
 def view_auth_page(request: HttpRequest, token: Token):
+    """Set up the token of the configured standings character."""
     source_entity = app_config.standings_source_entity()
     owner_character = app_config.owner_character()
     if not source_entity:
@@ -457,6 +456,7 @@ def view_auth_page(request: HttpRequest, token: Token):
 @permission_required(StandingRequest.REQUEST_PERMISSION_NAME)
 @token_required_by_state(new=False)  # TODO: Move decorator logic into view
 def view_requester_add_scopes(request: HttpRequest, token):
+    """Add a token with the scopes required for requesting standings."""
     messages.success(
         request,
         _("Successfully added token with required scopes for %(char_name)s")
