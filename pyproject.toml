@@ -16,7 +16,6 @@ authors = [
 classifiers = [
     "Environment :: Web Environment",
     "Framework :: Django",
-    "Framework :: Django :: 4.2",
     "Framework :: Django :: 5.2",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: OS Independent",
@@ -28,7 +27,7 @@ classifiers = [
     "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
 ]
 dependencies = [
-    "allianceauth>=4,<6",
+    "allianceauth>=5,<6",
     "django-esi>=8,<11",
     "allianceauth-app-utils>=1.33",
     "django-eveuniverse>=2.2",
