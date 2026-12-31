@@ -2,7 +2,7 @@
 
 from django.apps import AppConfig
 
-from standingsrequests import __title__, __version__
+from standingsrequests import __title__
 
 
 class StandingsRequestsConfig(AppConfig):
@@ -10,4 +10,4 @@ class StandingsRequestsConfig(AppConfig):
 
     name = "standingsrequests"
     label = "standingsrequests"
-    verbose_name = f"{__title__} v{__version__}"
+    verbose_name = __title__

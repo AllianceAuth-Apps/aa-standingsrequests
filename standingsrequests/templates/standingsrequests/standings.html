@@ -31,7 +31,7 @@
         </li>
     </ul>
 
-    <div class="card card-default card-tabs border-0">
+    <div class="card border-0">
         <div class="card-body tab-content">
                 {% include "standingsrequests/partials/tab_character_standings.html" %}
                 {% include "standingsrequests/partials/tab_corporation_standings.html" %}
@@ -54,38 +54,8 @@
 {% block extra_javascript %}
     {% include 'bundles/datatables-js-bs5.html' %}
     {% include 'bundles/filterdropdown-js.html' %}
-    {% include "standingsrequests/bundles/helper-js.html" %}
+    <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
-
-        /* renders standing columns for datatables */
-        function renderStanding ( data, type, row ) {
-            if ( type !== "display" ) {
-                return data;
-            }
-            else {
-                let symbol;
-                let style;
-
-                if (data < -5) {
-                    symbol = "fas fa-minus-square fa-fw fa-lg";
-                    style = "color:#930404;";
-                } else if (data < 0) {
-                    symbol = "fas fa-minus-square fa-fw fa-lg";
-                    style = "color:#c34704;";
-                } else if (data === 0) {
-                    symbol = "fas fa-equals fa-fw fa-lg";
-                    style = "background:#878787; color:white; font-size:75%";
-                } else if (data <= 5) {
-                    symbol = "fas fa-plus-square fa-fw fa-lg";
-                    style = "color:#2a64c3;";
-                } else {
-                    symbol = "fas fa-plus-square fa-fw fa-lg";
-                    style = "color:#042177;";
-                }
-                return `<i class="${symbol}" style="${style};" title="${data}"></i>`
-            }
-        }
-
         $(document).ready(function () {
             const showMains = JSON.parse(document.getElementById('show-mains-data').textContent);
             let columns = [
@@ -161,6 +131,9 @@
                 columns: columns,
                 order: [[0, "asc"]],
                 columnDefs: columnDefs,
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: filterDropDownColumns,
                     autoSize: false,
@@ -237,6 +210,9 @@
                 columns: columns,
                 order: [[0, "asc"]],
                 columnDefs: columnDefs,
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: filterDropDownColumns,
                     autoSize: false,
@@ -265,6 +241,9 @@
                     { data: 'labels_str' },
                 ],
                 order: [[0, "asc"]],
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: [
                         {
@@ -277,7 +256,7 @@
                     bootstrap_version: 5
                 },
             });
-            rememberLastTab('standingsrequests', 'standings', '#tab-characters');
+            rememberLastTab('standingsrequests', 'standings');
         });
     </script>
 

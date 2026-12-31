@@ -61,11 +61,6 @@ urlpatterns = [
     ),
     # effective requests
     path(
-        "view/requests/",
-        effective_requests.effective_requests,
-        name="effective_requests",
-    ),
-    path(
         "view/requests/data/",
         effective_requests.effective_requests_data,
         name="effective_requests_data",

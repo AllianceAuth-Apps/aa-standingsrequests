@@ -41,7 +41,6 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
             "corporation_ticker": "WYT",
             "alliance_id": 99_000_001,
             "alliance_name": "Wayne Enterprises",
-            "organization_html": "",
             "request_date": request_date,
             "action_date": now(),
             "has_scopes": True,

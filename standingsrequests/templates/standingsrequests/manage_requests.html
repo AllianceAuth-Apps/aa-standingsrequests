@@ -31,7 +31,7 @@
         </li>
     </ul>
 
-    <div class="card card-default card-tabs border-0">
+    <div class="card border-0">
         <div class="card-body tab-content">
 
             <div role="tabpanel" class="tab-pane show active" id="tab-requests">
@@ -77,14 +77,13 @@
 {% block extra_css %}
     {{ block.super }}
     {% include 'bundles/datatables-css-bs5.html' %}
-    <link rel="stylesheet" href="{% static 'standingsrequests/css/manage.css' %}" type="text/css" media="screen">
 {% endblock extra_css %}
 
 {% block extra_javascript %}
     {% include "standingsrequests/bundles/htmx.html" %}
     {% include 'bundles/datatables-js-bs5.html' %}
     {% include 'bundles/filterdropdown-js.html' %}
-    {% include "standingsrequests/bundles/helper-js.html" %}
+    <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
         $(document).ready(function () {
             $('#tbl-effective-requests').DataTable({
@@ -96,6 +95,7 @@
                 columns: [
                     {
                         data: 'request_date_str',
+                        className: 'text-nowrap',
                         render: {
                             _: 'display',
                             sort: 'sort'
@@ -108,7 +108,6 @@
                             sort: 'sort'
                         }
                     },
-                    { data: 'organization_html' },
                     { data: 'main_character_html' },
                     { data: 'scopes_state_html' },
                     { data: 'effective_html' },
@@ -122,32 +121,35 @@
                 ],
                 order: [[0, "asc"]],
                 columnDefs: [
-                    { "visible": false, "targets": [ 7, 8, 9, 10, 11 ] }
+                    { "visible": false, "targets": [ 6, 7, 8, 9, 10 ] }
                 ],
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: [
                         {
-                            idx: 7,
+                            idx: 6,
                             title: "{% translate 'Corporation' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 8,
+                            idx: 7,
                             title: "{% translate 'Alliance' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 9,
+                            idx: 8,
                             title: "{% translate 'Main' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 10,
+                            idx: 9,
                             title: "{% translate 'State' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 11,
+                            idx: 10,
                             title: "{% translate 'Accepted By' %}",
                             maxWidth: "15rem"
                         }
@@ -157,7 +159,8 @@
                     bootstrap_version: 5
                 },
             });
-            rememberLastTab('standingsrequests', 'manage-requests', '#tab-requests');
+            enableCopyToClipboard();
+            rememberLastTab('standingsrequests', 'manage-requests');
         });
     </script>
 {% endblock %}

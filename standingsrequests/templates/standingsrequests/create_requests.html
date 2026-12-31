@@ -3,23 +3,30 @@
 {% load i18n %}
 
 {% block details %}
+    <p class="text-muted">
+        {% blocktranslate with organization_name=organization.name %}
+            On this page you can create requests to get standing or revoke standing with {{ organization_name }} for your alts.
+            If you are missing an alt, please add it first on the dashboard.
+        {% endblocktranslate %}
+    </p>
+
     <ul class="nav nav-tabs" role="tablist">
 
         <li class="nav-item" role="presentation">
             <button class="nav-link active" aria-controls="characters" role="tab" data-bs-toggle="tab" data-bs-target="#characters">
-                {% translate "My Characters" %}
+                {% translate "Characters" %}
             </button>
         </li>
         {% if corporations_enabled %}
             <li class="nav-item" role="presentation">
                 <button class="nav-link" aria-controls="corporations" role="tab" data-bs-toggle="tab" data-bs-target="#corporations">
-                    {% translate "My Corporations" %}
+                    {% translate "Corporations" %}
                 </button>
             </li>
         {% endif %}
     </ul>
 
-    <div class="card card-default card-tabs border-0">
+    <div class="card border-0">
         <div class="card-body tab-content">
 
             <div class="tab-pane show active" id="characters" role="tabpanel">
@@ -38,16 +45,7 @@
         </div>
     </div>
 
-    <br>
-
-    <p class="text-muted">
-        {% blocktranslate with organization_name=organization.name %}
-            On this page you can create requests to get standing or revoke standing with {{ organization_name }} for your alts.
-            If you are missing an alt, please add it first on the dashboard.
-        {% endblocktranslate %}
-    </p>
-
-    <div class="card card-default">
+    <div class="card mt-3">
         <div class="card-body">
             <h5 class="card-title">{% translate "Icon Legend" %}</h5>
             <table class="table">
@@ -104,17 +102,12 @@
     </div>
 {% endblock %}
 
-{% block extra_css %}
-    {{ block.super }}
-    <link rel="stylesheet" href="{% static 'standingsrequests/css/create_requests.css' %}" type="text/css" media="screen">
-{% endblock extra_css %}
-
 {% block extra_javascript %}
     {% include "standingsrequests/bundles/htmx.html" %}
-    {% include "standingsrequests/bundles/helper-js.html" %}
+    <script type="application/javascript" src="{% static 'standingsrequests/js/global.js' %}"></script>
     <script type="application/javascript">
         $(document).ready(function () {
-            rememberLastTab('standingsrequests', 'create-requests', '#tab-characters')
+            rememberLastTab('standingsrequests', 'create-requests');
         });
     </script>
 {% endblock %}

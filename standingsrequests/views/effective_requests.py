@@ -2,8 +2,8 @@
 
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import JsonResponse
-from django.shortcuts import render
 from django.utils.html import format_html
+from django.utils.translation import gettext as _
 from django.views.decorators.cache import cache_page
 
 from allianceauth.services.hooks import get_extension_logger
@@ -12,35 +12,13 @@ from app_utils.logging import LoggerAddTag
 from standingsrequests import __title__
 from standingsrequests.app_settings import SR_PAGE_CACHE_SECONDS
 from standingsrequests.constants import DATETIME_FORMAT_PY
-from standingsrequests.core import app_config
 from standingsrequests.models import StandingRequest
 
-from ._common import add_common_context, compose_standing_requests_data
+from ._common import compose_standing_requests_data
 
 logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 
 ICON_WITH_TEXT_HTML = '<i class="fas fa-{} fa-fw text-{}" title="{}"></i> {}'
-
-
-@login_required
-@permission_required("standingsrequests.affect_standings")
-def effective_requests(request):
-    """Render the page with all effective requests."""
-    requests_count = (
-        StandingRequest.objects.filter(is_effective=True)
-        .select_related("user__profile")
-        .order_by("-request_date")
-        .count()
-    )
-    context = {
-        "organization": app_config.standings_source_entity(),
-        "requests_count": requests_count,
-    }
-    return render(
-        request,
-        "standingsrequests/effective_requests.html",
-        add_common_context(context),
-    )
 
 
 @cache_page(SR_PAGE_CACHE_SECONDS)
@@ -63,18 +41,18 @@ def effective_requests_data(request):  # noqa: ARG001
         req["scopes_state_html"] = format_html(
             ICON_WITH_TEXT_HTML,
             *(
-                ("check", "success", "Has required scopes")
+                ("check", "success", _("Has required scopes"))
                 if req["has_scopes"]
-                else ("times", "danger", "Does not have required scopes")
+                else ("times", "danger", _("Does not have required scopes"))
             ),
             req["state"],
         )
         req["effective_html"] = format_html(
             ICON_WITH_TEXT_HTML,
             *(
-                ("check", "success", "Standing Effective")
+                ("check", "success", _("Standing Effective"))
                 if req["is_effective"]
-                else ("times", "danger", "Standing not effective")
+                else ("times", "danger", _("Standing not effective"))
             ),
             req["action_by"],
         )

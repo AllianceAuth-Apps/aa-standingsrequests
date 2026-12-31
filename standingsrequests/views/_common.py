@@ -24,15 +24,35 @@ from standingsrequests.models import (
 DEFAULT_ICON_SIZE = 32
 
 
-def label_with_icon(icon_url: str, text: str):
+def label_with_icon(icon_url: str, text: str, tooltip: str = ""):
     return format_html(
-        '<span class="text-nowrap">'
-        '<img src="{}" class="img-circle" style="width:{}px;height:{}px"> {}'
+        '<span class="text-nowrap"{}>'
+        '<img src="{}" class="rounded-circle" '
+        'style="width:{}px;min-width:{}px;height:{}px"> {}'
         "</span>",
+        format_html(' title="{}"', tooltip) if tooltip else "",
         icon_url,
         DEFAULT_ICON_SIZE,
         DEFAULT_ICON_SIZE,
+        DEFAULT_ICON_SIZE,
         text,
+    )
+
+
+def contact_label(
+    icon_url: str,
+    name: str,
+    ticker: str,
+    corporation_name: str | None,
+    alliance_name: str | None,
+):
+    """Return a label with icon, ticker and name of a contact,
+    which shows its corporation and alliance as tooltip.
+    """
+    return label_with_icon(
+        icon_url,
+        f"[{ticker}] {name}" if ticker else name,
+        tooltip=", ".join(filter(None, [corporation_name, alliance_name])),
     )
 
 
@@ -58,6 +78,8 @@ class MainCharacterInfo:
     character_name: str = "-"
     ticker: str = "-"
     icon_url: str = "-"
+    corporation_name: str = ""
+    alliance_name: str = ""
 
     @property
     def is_valid(self) -> bool:
@@ -67,7 +89,13 @@ class MainCharacterInfo:
         if not self.character_name:
             return ""
 
-        return label_with_icon(self.icon_url, f"[{self.ticker}] {self.character_name}")
+        return contact_label(
+            self.icon_url,
+            self.character_name,
+            self.ticker,
+            self.corporation_name,
+            self.alliance_name,
+        )
 
     @classmethod
     def create_from_user(cls, user: User) -> "MainCharacterInfo":
@@ -81,7 +109,13 @@ class MainCharacterInfo:
         character_name = main_character.character_name
         ticker = main_character.corporation_ticker
         icon_url = main_character.portrait_url(DEFAULT_ICON_SIZE)
-        obj = cls(character_name=character_name, ticker=ticker, icon_url=icon_url)
+        obj = cls(
+            character_name=character_name,
+            ticker=ticker,
+            icon_url=icon_url,
+            corporation_name=main_character.corporation_name,
+            alliance_name=main_character.alliance_name or "",
+        )
         return obj
 
 
@@ -102,19 +136,13 @@ class OrganizationInfo:
         if not self.contact_name:
             return ""
 
-        return label_with_icon(self.contact_icon_url, self.contact_name)
-
-    def organization_html(self) -> str:
-        if self.corporation_name:
-            organization_html = f"[{self.corporation_ticker}] {self.corporation_name}"
-            if self.alliance_name:
-                organization_html = format_html(
-                    "{}<br>{}", organization_html, self.alliance_name
-                )
-        else:
-            organization_html = ""
-
-        return organization_html
+        return contact_label(
+            self.contact_icon_url,
+            self.contact_name,
+            self.corporation_ticker,
+            self.corporation_name,
+            self.alliance_name,
+        )
 
     @classmethod
     def create(
@@ -222,7 +250,6 @@ def compose_standing_requests_data(
                 "corporation_ticker": organization.corporation_ticker,
                 "alliance_id": organization.alliance_id,
                 "alliance_name": organization.alliance_name,
-                "organization_html": organization.organization_html(),
                 "request_date": req.request_date,
                 "action_date": req.action_date,
                 "has_scopes": organization.has_scopes,

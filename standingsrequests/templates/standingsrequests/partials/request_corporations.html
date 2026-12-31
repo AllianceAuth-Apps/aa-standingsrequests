@@ -4,8 +4,8 @@
 
 
 <div class="table-responsive">
-    <table class="table table-hover table-striped table-width-fix" id="tbl-corporations">
-        <thead>
+    <table class="table table-hover table-striped align-middle w-100" id="tbl-corporations">
+        <thead class="align-middle">
             <tr>
                 <th>{% translate "Corporation" %}</th>
                 <th>{% translate "Alliance" %}</th>
@@ -17,8 +17,8 @@
         <tbody>
             {% for st in corps %}
                 <tr>
-                    <td>
-                        <img src="{{ st.corp.corporation_id|corporation_logo_url:32 }}" class="img-circle">
+                    <td class="text-nowrap">
+                        <img src="{{ st.corp.corporation_id|corporation_logo_url:32 }}" class="rounded-circle" style="min-width:32px">
                         &nbsp;&nbsp;&nbsp;
                         {{ st.corp.corporation_name }}
                     </td>
@@ -46,33 +46,33 @@
                     <td>
                         {% if st.pendingRequest == True or st.requestActioned == True %}
                             <a
-                                class="btn btn-warning"
+                                class="btn btn-warning text-nowrap"
                                 role="button"
                                 href="{% url 'standingsrequests:remove_corp_standing' corporation_id=st.corp.corporation_id %}"
                                 title="{% translate 'Cancel Request' %}">
-                                {% translate "Cancel" %}
+                                <i class="fa-solid fa-xmark" aria-hidden="true"></i>&nbsp;{% translate "Cancel" %}
                             </a>
                         {% elif st.pendingRevocation == True %}
                             <!-- Revoked, No actions -->
                         {% elif not st.hasStanding %}
                             {% if st.token_count >= st.corp.member_count %}
                                 <a
-                                    class="btn btn-primary"
+                                    class="btn btn-success text-nowrap"
                                     role="button"
                                     href="{% url 'standingsrequests:request_corp_standing' corporation_id=st.corp.corporation_id %}"
                                     title="{% translate 'Request to get standing for this corporation' %}">
-                                    {% translate "Apply" %}
+                                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>&nbsp;{% translate "Apply" %}
                                 </a>
                             {% else %}
                                 <i class="fas fa-info-circle fa-lg fa-fw text-info" title="{% translate 'More keys required to request standings' %}"></i>
                             {% endif %}
                         {% else %}
                             <a
-                                class="btn btn-danger"
+                                class="btn btn-danger text-nowrap"
                                 role="button"
                                 href="{% url 'standingsrequests:remove_corp_standing' corporation_id=st.corp.corporation_id %}"
                                 title="{% translate 'Request to revoke standing for this corporation' %}">
-                                {% translate "Revoke" %}
+                                <i class="fa-solid fa-reply-all" aria-hidden="true"></i>&nbsp;{% translate "Revoke" %}
                             </a>
                         {% endif %}
                     </td>
