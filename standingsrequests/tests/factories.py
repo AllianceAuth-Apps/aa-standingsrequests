@@ -53,6 +53,7 @@ class BaseMetaFactory(Generic[T], factory.base.FactoryMetaClass):
 class StateFactory(factory.django.DjangoModelFactory, metaclass=BaseMetaFactory[State]):
     class Meta:
         model = State
+        skip_postgeneration_save = True
 
     name = factory.LazyAttribute(lambda o: f"State #{o.priority}")
     priority = factory.Sequence(lambda n: n + 900)
@@ -253,6 +254,7 @@ class ContactSetFactory(
 ):
     class Meta:
         model = ContactSet
+        skip_postgeneration_save = True
 
     name = factory.Sequence(lambda o: f"ContactSet #{o + 1}")
 
