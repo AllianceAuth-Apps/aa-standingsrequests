@@ -131,6 +131,9 @@
                 columns: columns,
                 order: [[0, "asc"]],
                 columnDefs: columnDefs,
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: filterDropDownColumns,
                     autoSize: false,
@@ -207,6 +210,9 @@
                 columns: columns,
                 order: [[0, "asc"]],
                 columnDefs: columnDefs,
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: filterDropDownColumns,
                     autoSize: false,
@@ -235,6 +241,9 @@
                     { data: 'labels_str' },
                 ],
                 order: [[0, "asc"]],
+                language: {
+                    loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
+                },
                 filterDropDown: {
                     columns: [
                         {
