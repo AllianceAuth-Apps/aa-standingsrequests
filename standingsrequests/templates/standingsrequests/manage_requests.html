@@ -108,7 +108,6 @@
                             sort: 'sort'
                         }
                     },
-                    { data: 'organization_html' },
                     { data: 'main_character_html' },
                     { data: 'scopes_state_html' },
                     { data: 'effective_html' },
@@ -122,7 +121,7 @@
                 ],
                 order: [[0, "asc"]],
                 columnDefs: [
-                    { "visible": false, "targets": [ 7, 8, 9, 10, 11 ] }
+                    { "visible": false, "targets": [ 6, 7, 8, 9, 10 ] }
                 ],
                 language: {
                     loadingRecords: `{% include "standingsrequests/partials/spinner.html" %}`
@@ -130,27 +129,27 @@
                 filterDropDown: {
                     columns: [
                         {
-                            idx: 7,
+                            idx: 6,
                             title: "{% translate 'Corporation' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 8,
+                            idx: 7,
                             title: "{% translate 'Alliance' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 9,
+                            idx: 8,
                             title: "{% translate 'Main' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 10,
+                            idx: 9,
                             title: "{% translate 'State' %}",
                             maxWidth: "15rem"
                         },
                         {
-                            idx: 11,
+                            idx: 10,
                             title: "{% translate 'Accepted By' %}",
                             maxWidth: "15rem"
                         }

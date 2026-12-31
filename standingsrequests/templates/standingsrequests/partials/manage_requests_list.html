@@ -6,9 +6,8 @@
         <thead>
             <tr>
                 <th class="col-md-1">{% translate "Date" %}</th>
-                <th class="col-md-2">{% translate "Contact Name" %}</th>
-                <th class="col-md-2">{% translate "Organization" %}</th>
-                <th class="col-md-2">{% translate "Main Character" %}</th>
+                <th class="col-md-3">{% translate "Contact Name" %}</th>
+                <th class="col-md-3">{% translate "Main Character" %}</th>
                 <th class="col-md-3">{% translate "Scopes / State" %}</th>
                 <th class="col-md-2">{% translate "Actions" %}</th>
             </tr>
@@ -20,20 +19,11 @@
                         {{ contact.request_date|date:DATETIME_FORMAT_HTML }}
                     </td>
                     <td class="text-nowrap">
-                        <img src="{{ contact.contact_icon_url }}" class="rounded-circle" style="min-width:32px"/>&nbsp;&nbsp;
                         <span class="copy_to_clipboard" role="button" data-text="{{ contact.contact_name }}">
-                            {{ contact.contact_name }}&nbsp;<i class="far fa-copy"></i>
+                            {{ contact.contact_name_html.display }}&nbsp;<i class="far fa-copy"></i>
                         </span>
                     </td>
-                    <td>
-                        [{{ contact.corporation_ticker }}] {{ contact.corporation_name }}
-                        <br>
-                        {{ contact.alliance_name }}
-                    </td>
-                    <td class="text-nowrap">
-                        <img src="{{ contact.main_character_icon_url }}" class="rounded-circle" style="min-width:32px"/>&nbsp;&nbsp;
-                        [{{ contact.main_character_ticker }}] {{ contact.main_character_name }}
-                    </td>
+                    <td>{{ contact.main_character_html }}</td>
                     <td>
                         {% if contact.has_scopes %}
                             <i class="fas fa-check fa-fw text-success" title="Has required scopes"></i>
