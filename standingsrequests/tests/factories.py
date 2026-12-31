@@ -100,7 +100,6 @@ _eve_corporation_id_sequence = itertools.count(start=98_900_001)
 class EveCorporationHelperFactory(
     factory.Factory, metaclass=BaseMetaFactory[EveCorporationHelper]
 ):
-
     class Meta:
         model = EveCorporationHelper
 

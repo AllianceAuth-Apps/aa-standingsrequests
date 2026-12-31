@@ -9,7 +9,7 @@ App for managing character standing requests, made for [Alliance Auth](https://g
 [![codecov](https://codecov.io/github/AllianceAuth-Apps/aa-standingsrequests/graph/badge.svg?token=gOIKT3T7Yw)](https://codecov.io/github/AllianceAuth-Apps/aa-standingsrequests)
 [![license](https://img.shields.io/badge/license-GPLv3-green)](https://github.com/AllianceAuth-Apps/aa-standingsrequests#GPL-3.0-1-ov-file)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/pre-commit/pre-commit)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![chat](https://img.shields.io/discord/790364535294132234)](https://discord.gg/zmh52wnfvM)
 
 ## Contents
@@ -79,9 +79,9 @@ Also add the settings from the below example config and update the example IDs f
 
 ```Python
 SR_OPERATION_MODE = "alliance"
-STANDINGS_API_CHARID = 90_000_001 # character used for syncing contacts
-STR_CORP_IDS = [98_000_001, 98_000_002] # corporations considered in organization
-STR_ALLIANCE_IDS = [99_000_001] # alliances considered in organization
+STANDINGS_API_CHARID = 90_000_001  # character used for syncing contacts
+STR_CORP_IDS = [98_000_001, 98_000_002]  # corporations considered in organization
+STR_ALLIANCE_IDS = [99_000_001]  # alliances considered in organization
 
 # CELERY tasks
 CELERYBEAT_SCHEDULE["standings_requests_standings_update"] = {

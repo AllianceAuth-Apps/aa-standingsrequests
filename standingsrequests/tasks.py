@@ -1,5 +1,6 @@
+"""Celery tasks for Standings Requests."""
+
 import datetime as dt
-from typing import Optional
 
 from celery import Task, chain, shared_task
 
@@ -33,7 +34,7 @@ TASK_LOW_PRIORITY = 8
 
 
 @shared_task(name="standings_requests.update_all", bind=True)
-def update_all(self, user_pk: int = None):
+def update_all(self, user_pk: int | None = None):
     """Update all standings and affiliations."""
     priority = _determine_task_priority(self) or TASK_DEFAULT_PRIORITY
     tasks = [
@@ -48,6 +49,7 @@ def update_all(self, user_pk: int = None):
 
 @shared_task(name="standings_requests.report_result_to_user")
 def report_result_to_user(user_pk: int):
+    """Notify a user that standings have been loaded."""
     try:
         user = User.objects.get(pk=user_pk)
     except User.DoesNotExist:
@@ -68,7 +70,7 @@ def report_result_to_user(user_pk: int):
 def standings_update(self):
     """Updates standings from ESI"""
     logger.info("Standings API update started")
-    contact_set: Optional[ContactSet] = ContactSet.objects.create_new_from_api()
+    contact_set: ContactSet | None = ContactSet.objects.create_new_from_api()
     if not contact_set:
         raise RuntimeError(
             "Standings API update returned None (API error probably),"
@@ -130,18 +132,21 @@ def update_associations_api(self):
 @shared_task(bind=True)
 @rate_limit_retry_task
 def update_character_affiliations_from_esi(_self):
+    """Update character affiliations from ESI."""
     CharacterAffiliation.objects.update_from_esi()
     logger.info("Finished character affiliations from ESI.")
 
 
 @shared_task
 def update_character_affiliations_to_auth():
+    """Update relations of character affiliations to Eve characters in Auth."""
     CharacterAffiliation.objects.update_eve_character_relations()
     logger.info("Finished updating character affiliations to Auth.")
 
 
 @shared_task(bind=True)
 def update_all_corporation_details(self):
+    """Update details of all corporations related to contacts."""
     existing_corporation_ids = (
         CorporationDetails.objects.corporation_ids_from_contacts()
     )
@@ -166,6 +171,7 @@ def update_all_corporation_details(self):
 @shared_task(bind=True)
 @rate_limit_retry_task
 def update_corporation_detail(_self, corporation_id: int):
+    """Update details of a corporation from ESI."""
     CorporationDetails.objects.update_or_create_from_esi(corporation_id)
 
 
@@ -197,11 +203,12 @@ def purge_stale_data(self):
 
 @shared_task
 def purge_contact_set(contact_set_pk: int):
+    """Delete a contact set."""
     obj = ContactSet.objects.filter(pk=contact_set_pk)
     obj.delete()
 
 
-def _determine_task_priority(task_obj: Task) -> Optional[int]:
+def _determine_task_priority(task_obj: Task) -> int | None:
     """Return priority of give task or None if not defined."""
     properties = task_obj.request.get("properties") or {}
     return properties.get("priority")

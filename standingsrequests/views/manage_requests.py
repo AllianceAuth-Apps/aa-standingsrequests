@@ -1,3 +1,5 @@
+"""Views for managing requests and revocations."""
+
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, render
@@ -26,6 +28,7 @@ logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 @login_required
 @permission_required("standingsrequests.affect_standings")
 def manage_requests(request: HttpResponse):
+    """Render the page for managing requests and revocations."""
     context = {
         "organization": app_config.standings_source_entity(),
         "requests_count": StandingRequest.objects.pending_requests().count(),
@@ -35,13 +38,14 @@ def manage_requests(request: HttpResponse):
     return render(
         request,
         "standingsrequests/manage_requests.html",
-        add_common_context(request, context),
+        add_common_context(context),
     )
 
 
 @login_required
 @permission_required("standingsrequests.affect_standings")
 def manage_requests_list(request):
+    """Render the list of pending requests."""
     requests_qs = StandingRequest.objects.pending_requests()
     requests_data = compose_standing_requests_data(requests_qs)
     context = {"DATETIME_FORMAT_HTML": DATETIME_FORMAT_HTML, "requests": requests_data}
@@ -53,6 +57,7 @@ def manage_requests_list(request):
 @login_required
 @permission_required("standingsrequests.affect_standings")
 def manage_revocations_list(request):
+    """Render the list of pending revocations."""
     revocations_qs = StandingRevocation.objects.pending_requests()
     revocations_data = compose_standing_requests_data(revocations_qs)
     context = {
@@ -70,6 +75,7 @@ def manage_revocations_list(request):
 @login_required
 @permission_required("standingsrequests.affect_standings")
 def manage_requests_write(request: HttpRequest, contact_id):
+    """Confirm (PUT) or reject (DELETE) a standing request."""
     contact_id = int(contact_id)
     logger.debug("manage_requests_write called by %s", request.user)
     if request.method == "PUT":
@@ -109,6 +115,7 @@ def manage_requests_write(request: HttpRequest, contact_id):
 @login_required
 @permission_required("standingsrequests.affect_standings")
 def manage_revocations_write(request: HttpRequest, contact_id):
+    """Confirm (PUT) or reject (DELETE) a standing revocation."""
     contact_id = int(contact_id)
     logger.debug(
         "manage_revocations_write called by %s for contact_id %s",

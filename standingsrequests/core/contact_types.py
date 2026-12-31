@@ -1,8 +1,11 @@
+"""Type IDs of contacts."""
+
 from enum import IntEnum
-from typing import Set
 
 
 class ContactTypeId(IntEnum):
+    """Eve type ID of a contact."""
+
     CHARACTER_AMARR = 1373
     CHARACTER_KUNNI = 1374
     CHARACTER_CIVRE = 1375
@@ -22,18 +25,22 @@ class ContactTypeId(IntEnum):
 
     @property
     def is_character(self) -> bool:
+        """Return True if this is the type ID of a character."""
         return self.value in self.character_ids()
 
     @property
     def is_corporation(self) -> bool:
+        """Return True if this is the type ID of a corporation."""
         return self.value in self.corporation_ids()
 
     @classmethod
     def character_id(cls) -> int:
+        """Return the type ID used for new character requests."""
         return cls.CHARACTER_AMARR
 
     @classmethod
-    def character_ids(cls) -> Set[int]:
+    def character_ids(cls) -> set[int]:
+        """Return all type IDs of characters."""
         return {
             cls.CHARACTER_AMARR,
             cls.CHARACTER_KUNNI,
@@ -53,5 +60,6 @@ class ContactTypeId(IntEnum):
         }
 
     @classmethod
-    def corporation_ids(cls) -> Set[int]:
+    def corporation_ids(cls) -> set[int]:
+        """Return all type IDs of corporations."""
         return {cls.CORPORATION}

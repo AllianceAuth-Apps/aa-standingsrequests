@@ -1,3 +1,5 @@
+"""Settings for Standings Requests."""
+
 from django.conf import settings
 
 from app_utils.django import clean_setting
@@ -9,9 +11,6 @@ SR_CORPORATIONS_ENABLED = clean_setting("SR_CORPORATIONS_ENABLED", True)
 
 # Number of seconds to cache heavy pages like character and groups standing
 SR_PAGE_CACHE_SECONDS = clean_setting("SR_PAGE_CACHE_SECONDS", 600)
-
-# whether ESI requests have a timeout
-SR_ESI_TIMEOUT_ENABLED = clean_setting("SR_ESI_TIMEOUT_ENABLED", True)
 
 # Send notifications to users about the results of standings requests
 SR_NOTIFICATIONS_ENABLED = clean_setting("SR_NOTIFICATIONS_ENABLED", True)

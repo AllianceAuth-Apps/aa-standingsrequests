@@ -1,3 +1,5 @@
+"""URL routes for Standings Requests."""
+
 from django.urls import path
 
 from standingsrequests.views import (

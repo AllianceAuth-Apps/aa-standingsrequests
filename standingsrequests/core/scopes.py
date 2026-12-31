@@ -1,3 +1,5 @@
+"""Checks for the scopes a user needs to request standings."""
+
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
 from esi.models import Token

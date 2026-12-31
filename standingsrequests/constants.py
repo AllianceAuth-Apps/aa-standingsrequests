@@ -1,3 +1,5 @@
+"""Constants for Standings Requests."""
+
 import enum
 
 from django.db.models import TextChoices
@@ -7,6 +9,8 @@ DATETIME_FORMAT_PY = "%Y-%m-%d %H:%M"
 
 
 class OperationMode(TextChoices):
+    """Entity type which is the source of the standings."""
+
     ALLIANCE = "alliance"
     CORPORATION = "corporation"
 
@@ -18,7 +22,6 @@ class CreateCharacterRequestResult(enum.IntEnum):
     USER_IS_NOT_OWNER = enum.auto()
     CHARACTER_HAS_REQUEST = enum.auto()
     CHARACTER_IS_MISSING_SCOPES = enum.auto()
-    UNKNOWN_ERROR = enum.auto()
 
 
 DEFAULT_IMAGE_SIZE = 32
