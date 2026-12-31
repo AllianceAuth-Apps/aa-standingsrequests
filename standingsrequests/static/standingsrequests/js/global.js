@@ -35,19 +35,19 @@ function renderStanding ( data, type, row ) {
 
         if (data < -5) {
             symbol = "fas fa-minus-square fa-fw fa-lg";
-            style = "color:#930404;";
+            style = "color:#e5383b;";
         } else if (data < 0) {
             symbol = "fas fa-minus-square fa-fw fa-lg";
-            style = "color:#c34704;";
+            style = "color:#d9660a;";
         } else if (data === 0) {
             symbol = "fas fa-equals fa-fw fa-lg";
             style = "background:#878787; color:white; font-size:75%";
         } else if (data <= 5) {
             symbol = "fas fa-plus-square fa-fw fa-lg";
-            style = "color:#2a64c3;";
+            style = "color:#1a8bc4;";
         } else {
             symbol = "fas fa-plus-square fa-fw fa-lg";
-            style = "color:#042177;";
+            style = "color:#4f74f2;";
         }
         return `<i class="${symbol}" style="${style};" title="${data}"></i>`
     }

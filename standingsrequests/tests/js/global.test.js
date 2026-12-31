@@ -71,15 +71,15 @@ function loadGlobalJs({ tabs = [], localStorage = new FakeStorage() } = {}) {
 
 describe("renderStanding", () => {
     const cases = [
-        { value: -10, icon: "fa-minus-square", color: "color:#930404" },
-        { value: -5.1, icon: "fa-minus-square", color: "color:#930404" },
-        { value: -5, icon: "fa-minus-square", color: "color:#c34704" },
-        { value: -0.1, icon: "fa-minus-square", color: "color:#c34704" },
+        { value: -10, icon: "fa-minus-square", color: "color:#e5383b" },
+        { value: -5.1, icon: "fa-minus-square", color: "color:#e5383b" },
+        { value: -5, icon: "fa-minus-square", color: "color:#d9660a" },
+        { value: -0.1, icon: "fa-minus-square", color: "color:#d9660a" },
         { value: 0, icon: "fa-equals", color: "background:#878787" },
-        { value: 0.1, icon: "fa-plus-square", color: "color:#2a64c3" },
-        { value: 5, icon: "fa-plus-square", color: "color:#2a64c3" },
-        { value: 5.1, icon: "fa-plus-square", color: "color:#042177" },
-        { value: 10, icon: "fa-plus-square", color: "color:#042177" },
+        { value: 0.1, icon: "fa-plus-square", color: "color:#1a8bc4" },
+        { value: 5, icon: "fa-plus-square", color: "color:#1a8bc4" },
+        { value: 5.1, icon: "fa-plus-square", color: "color:#4f74f2" },
+        { value: 10, icon: "fa-plus-square", color: "color:#4f74f2" },
     ];
     for (const { value, icon, color } of cases) {
         test(`should render ${value} as ${icon} with ${color}`, () => {
