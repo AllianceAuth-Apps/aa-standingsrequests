@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from allianceauth.eveonline.models import EveCharacter
 from app_utils.testdata_factories import (
     EveCharacterFactory,
     EveCorporationInfoFactory,
@@ -225,8 +226,8 @@ class MainCharacterInfo_CreateFromUser(NoSocketsTestCase):
 
         # then
         self.assertEqual(got.character_name, "-")
-        self.assertEqual(got.ticker, "-")
-        self.assertEqual(got.icon_url, "-")
+        self.assertEqual(got.ticker, "")
+        self.assertEqual(got.icon_url, EveCharacter.generic_portrait_url(1, 32))
 
     def test_should_return_empty_when_user_has_no_main(self):
         # given
@@ -237,5 +238,5 @@ class MainCharacterInfo_CreateFromUser(NoSocketsTestCase):
 
         # then
         self.assertEqual(got.character_name, "-")
-        self.assertEqual(got.ticker, "-")
-        self.assertEqual(got.icon_url, "-")
+        self.assertEqual(got.ticker, "")
+        self.assertEqual(got.icon_url, EveCharacter.generic_portrait_url(1, 32))

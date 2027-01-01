@@ -16,7 +16,12 @@ from standingsrequests.core import app_config
 from standingsrequests.core.contact_types import ContactTypeId
 from standingsrequests.models import Contact, ContactSet, StandingRequest
 
-from ._common import DEFAULT_ICON_SIZE, add_common_context, label_with_icon
+from ._common import (
+    DEFAULT_ICON_SIZE,
+    MainCharacterInfo,
+    add_common_context,
+    label_with_icon,
+)
 
 
 @login_required
@@ -257,20 +262,12 @@ def _identify_corporation_main(standings_requests, contact):
     try:
         standing_request = standings_requests[contact.eve_entity_id]
         user = standing_request.user
-        main = user.profile.main_character
+        main = MainCharacterInfo.create_from_user(user)
     except (KeyError, AttributeError, ObjectDoesNotExist):
         main_character_name = state_name = main_character_html = "-"
     else:
-        main_character_name = main.character_name if main else "-"
-        main_character_ticker = main.corporation_ticker if main else ""
-        main_character_icon_url = main.portrait_url(DEFAULT_ICON_SIZE) if main else "-"
-        if main_character_name:
-            main_character_html = label_with_icon(
-                main_character_icon_url,
-                f"[{main_character_ticker}] {main_character_name}",
-            )
-        else:
-            main_character_html = ""
+        main_character_name = main.character_name
+        main_character_html = main.html()
         state_name = user.profile.state.name
     return main_character_name, main_character_html, state_name
 

@@ -76,19 +76,13 @@ class MainCharacterInfo:
     """A main character for output."""
 
     character_name: str = "-"
-    ticker: str = "-"
-    icon_url: str = "-"
+    ticker: str = ""
+    # ID 1 returns a silhouette
+    icon_url: str = EveCharacter.generic_portrait_url(1, DEFAULT_ICON_SIZE)
     corporation_name: str = ""
     alliance_name: str = ""
 
-    @property
-    def is_valid(self) -> bool:
-        return bool(self.character_name)
-
     def html(self) -> str:
-        if not self.character_name:
-            return ""
-
         return contact_label(
             self.icon_url,
             self.character_name,
