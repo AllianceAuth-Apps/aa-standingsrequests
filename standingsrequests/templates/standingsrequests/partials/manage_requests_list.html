@@ -27,6 +27,8 @@
                     <td>
                         {% if contact.has_scopes %}
                             <i class="fas fa-check fa-fw text-success" title="{% translate 'Has required scopes' %}"></i>
+                        {% elif contact.has_scopes is None %}
+                            <i class="fas fa-question fa-fw text-secondary" title="{% translate 'Scopes could not be checked' %}"></i>
                         {% else %}
                             <i class="fas fa-times fa-fw text-danger" title="{% translate 'Does not have required scopes' %}"></i>
                         {% endif %}

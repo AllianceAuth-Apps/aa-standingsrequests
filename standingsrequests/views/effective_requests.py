@@ -43,6 +43,8 @@ def effective_requests_data(request):  # noqa: ARG001
             *(
                 ("check", "success", _("Has required scopes"))
                 if req["has_scopes"]
+                else ("question", "secondary", _("Scopes could not be checked"))
+                if req["has_scopes"] is None
                 else ("times", "danger", _("Does not have required scopes"))
             ),
             req["state"],

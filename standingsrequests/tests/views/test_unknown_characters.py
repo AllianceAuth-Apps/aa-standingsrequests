@@ -1,4 +1,4 @@
-"""Tests for lists which contain characters unknown to Auth."""
+"""Tests for lists with characters unknown to Auth or corporations not in ESI."""
 
 from http import HTTPStatus
 from unittest.mock import patch
@@ -6,7 +6,10 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.urls import reverse
 from esi.exceptions import HTTPServerError
-from eveuniverse.tests.testdata.factories_2 import EveEntityCharacterFactory
+from eveuniverse.tests.testdata.factories_2 import (
+    EveEntityCharacterFactory,
+    EveEntityCorporationFactory,
+)
 
 from allianceauth.eveonline.models import EveCharacter
 from app_utils.testdata_factories import EveCharacterFactory
@@ -26,6 +29,7 @@ from standingsrequests.tests.factories import (
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
+    StandingRevocationCorporationFactory,
     UserMainApproverFactory,
     UserMainRequestorFactory,
 )
@@ -34,7 +38,9 @@ from standingsrequests.views._common import compose_standing_requests_data
 
 HAS_SCOPES = "Has required scopes"
 MISSING_SCOPES = "Does not have required scopes"
+UNCHECKED_SCOPES = "Scopes could not be checked"
 SCOPE = "abc"
+CORPORATION_ID = 98_700_001
 UNKNOWN_ID = 90_700_001
 UNKNOWN_NAME = "Bruce Wayne"
 
@@ -180,9 +186,48 @@ class TestListsWithUnknownCharacter(UnknownCharacterTestCase):
             {
                 UNKNOWN_ID: False,
                 character.character_id: True,
-                corporation_request.contact_id: False,
+                corporation_request.contact_id: None,
             },
         )
+
+
+class TestListsWithCorporationWhenEsiIsDown(UnknownCharacterTestCase):
+    def _assert_lists_show_corporation(self, name: str):
+        for view_name, factory, params in (
+            ("manage_requests_list", StandingRequestCorporationFactory, {}),
+            ("manage_revocations_list", StandingRevocationCorporationFactory, {}),
+            (
+                "effective_requests_data",
+                StandingRequestCorporationFactory,
+                {"effective": True},
+            ),
+        ):
+            with self.subTest(view_name=view_name):
+                # given
+                StandingRequest.objects.all().delete()
+                factory(contact_id=CORPORATION_ID, **params)
+
+                # when
+                response = self.client.get(reverse(f"standingsrequests:{view_name}"))
+
+                # then
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+                content = response.content.decode()
+                self.assertIn(name, content)
+                self.assertIn(UNCHECKED_SCOPES, content)
+                self.assertNotIn(MISSING_SCOPES, content)
+                self.assertNotIn(HAS_SCOPES, content)
+
+    def test_should_show_stored_name(self):
+        # given
+        EveEntityCorporationFactory(id=CORPORATION_ID, name="Wayne Technologies")
+
+        # when/then
+        self._assert_lists_show_corporation("Wayne Technologies")
+
+    def test_should_show_id_when_name_is_not_stored(self):
+        # when/then
+        self._assert_lists_show_corporation(f"#{CORPORATION_ID}")
 
 
 class TestComposeDataForUnknownCharacter(UnknownCharacterTestCase):
