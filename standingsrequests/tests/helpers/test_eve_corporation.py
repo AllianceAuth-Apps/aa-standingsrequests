@@ -1,11 +1,20 @@
+import datetime as dt
 import threading
 from http import HTTPStatus
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pook
 
 from django.core.cache import cache
-from esi.exceptions import ESIBucketLimitException, ESIErrorLimitException
+from django.utils.timezone import now
+from esi.errors import IncompleteResponseError, TokenInvalidError
+from esi.exceptions import (
+    ESIBucketLimitException,
+    ESIErrorLimitException,
+    HTTPServerError,
+)
+from esi.models import Token
 from esi.openapi_clients import ESIClientProvider, esi_client_factory_sync
 from eveuniverse.tests.testdata.factories_2 import EveEntityAllianceFactory
 
@@ -15,6 +24,7 @@ from app_utils.testing import NoSocketsTestCase, add_character_to_user
 from standingsrequests.helpers.eve_corporation import (
     EveCorporationHelper,
     user_can_request_corporation_standing,
+    user_is_missing_corporation_tokens,
 )
 from standingsrequests.providers import spec_file
 from standingsrequests.tests.factories import (
@@ -26,6 +36,17 @@ from standingsrequests.tests.utils import TestCaseWithClearCache
 
 EVECORPORATION_PATH = "standingsrequests.helpers.eve_corporation"
 APP_CONFIG_PATH = "standingsrequests.core.app_config"
+
+
+def make_esi_corporation(alliance_id: int | None = None) -> SimpleNamespace:
+    """Return a corporation as returned by the ESI client."""
+    return SimpleNamespace(
+        alliance_id=alliance_id,
+        ceo_id=90000001,
+        member_count=1,
+        name="corporation",
+        ticker="CORP",
+    )
 
 
 class TestEveCorporation(NoSocketsTestCase):
@@ -226,6 +247,80 @@ class TestEveCorporation_GetManyById(TestCaseWithClearCache):
         self.assertTrue(pook.isdone())
 
 
+@patch("esi.openapi_clients.EsiOperation.result")
+class TestEveCorporation_FetchCorporationFromApi_EsiProblems(NoSocketsTestCase):
+    def test_should_return_none_when_error_limit_is_reached(
+        self, mock_esi_result: MagicMock
+    ):
+        # given
+        mock_esi_result.side_effect = ESIErrorLimitException(reset=10)
+
+        # when
+        got = EveCorporationHelper.fetch_corporation_from_api(98000001)
+
+        # then
+        self.assertIsNone(got)
+
+    def test_should_return_none_when_bucket_limit_is_reached(
+        self, mock_esi_result: MagicMock
+    ):
+        # given
+        mock_esi_result.side_effect = ESIBucketLimitException(
+            bucket=MagicMock(), reset=10
+        )
+
+        # when
+        got = EveCorporationHelper.fetch_corporation_from_api(98000001)
+
+        # then
+        self.assertIsNone(got)
+
+    def test_should_return_none_when_alliance_name_can_not_be_resolved(
+        self, mock_esi_result: MagicMock
+    ):
+        # given
+        mock_esi_result.return_value = make_esi_corporation(alliance_id=99000001)
+
+        # when
+        with patch(
+            EVECORPORATION_PATH + ".EveEntity.objects.resolve_name",
+            side_effect=HTTPServerError(503, {}, None),
+        ):
+            got = EveCorporationHelper.fetch_corporation_from_api(98000001)
+
+        # then
+        self.assertIsNone(got)
+
+    def test_should_return_none_when_limit_is_reached_for_alliance_name(
+        self, mock_esi_result: MagicMock
+    ):
+        # given
+        mock_esi_result.return_value = make_esi_corporation(alliance_id=99000001)
+
+        # when
+        with patch(
+            EVECORPORATION_PATH + ".EveEntity.objects.resolve_name",
+            side_effect=ESIErrorLimitException(reset=10),
+        ):
+            got = EveCorporationHelper.fetch_corporation_from_api(98000001)
+
+        # then
+        self.assertIsNone(got)
+
+    def test_should_return_corporation_with_alliance(self, mock_esi_result: MagicMock):
+        # given
+        alliance = EveEntityAllianceFactory()
+        mock_esi_result.return_value = make_esi_corporation(alliance_id=alliance.id)
+
+        # when
+        got = EveCorporationHelper.fetch_corporation_from_api(98000001)
+
+        # then
+        self.assertEqual(got.corporation_id, 98000001)
+        self.assertEqual(got.alliance_id, alliance.id)
+        self.assertEqual(got.alliance_name, alliance.name)
+
+
 class TestEveCorporation_GetManyById_EsiProblems(TestCaseWithClearCache):
     def setUp(self):
         cache.clear()
@@ -253,14 +348,13 @@ class TestEveCorporation_GetManyById_EsiProblems(TestCaseWithClearCache):
 
     def _get_ids_when_fetching_raises(self, ex: Exception) -> set[int]:
         """Fetch two corporations, of which only the second can be fetched."""
-        corporation = EveCorporationHelper(corporation_id=98000002)
 
-        def fetch(corporation_id: int):
-            if corporation_id == corporation.corporation_id:
-                return corporation
+        def result(operation, **_kwargs):
+            if operation._kwargs["corporation_id"] == 98000002:
+                return make_esi_corporation()
             raise ex
 
-        with patch.object(EveCorporationHelper, "fetch_corporation_from_api", fetch):
+        with patch("esi.openapi_clients.EsiOperation.result", result):
             return self._get_ids(98000001, 98000002)
 
     @pook.on
@@ -539,6 +633,230 @@ class TestUserCanRequestCorporationStanding(NoSocketsTestCase):
             got = user_can_request_corporation_standing(
                 user, corporation.corporation_id
             )
+
+        # then
+        self.assertFalse(got)
+
+    def test_should_deny_when_corporation_can_not_be_fetched(self, mock_get_corp_by_id):
+        # given
+        mock_get_corp_by_id.return_value = None
+        user = UserMainRequestorFactory()
+
+        # when
+        got = user_can_request_corporation_standing(user, 98000001)
+
+        # then
+        self.assertFalse(got)
+
+
+@patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["special_scope"]})
+@patch(EVECORPORATION_PATH + ".EveCorporationHelper.get_by_id")
+class TestUserIsMissingCorporationTokens(NoSocketsTestCase):
+    """The corporation has two members, which both belong to the same user."""
+
+    def setUp(self):
+        corporation = EveCorporationInfoFactory(member_count=2)
+        self.corporation = EveCorporationHelperFactory(corporation=corporation)
+        self.main = EveCharacterFactory(corporation=corporation)
+        self.alt = EveCharacterFactory(corporation=corporation)
+        self.user = UserMainRequestorFactory(
+            main_character__character=self.main,
+            main_character__scopes=["special_scope"],
+        )
+        add_character_to_user(self.user, self.alt, scopes=["special_scope"])
+
+    def _is_missing_tokens(
+        self, refresh_errors: dict[int, Exception | None] | None = None
+    ):
+        """Check for missing tokens with expired tokens for the given characters.
+
+        Refreshing a token raises the given error or succeeds when it is None.
+        """
+        errors = refresh_errors or {}
+        Token.objects.filter(character_id__in=errors).update(
+            created=now() - dt.timedelta(days=1)
+        )
+
+        def refresh(token):
+            if error := errors[token.character_id]:
+                raise error
+
+        with patch.object(Token, "refresh", refresh):
+            return user_is_missing_corporation_tokens(
+                self.user, self.corporation.corporation_id
+            )
+
+    def test_should_be_false_when_all_tokens_are_valid(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertFalse(got)
+
+    def test_should_be_true_when_a_token_is_missing(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+        Token.objects.filter(character_id=self.alt.character_id).delete()
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_true_when_a_token_lacks_scopes(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+        Token.objects.get(character_id=self.alt.character_id).scopes.clear()
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_true_when_a_token_was_rejected(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens({self.alt.character_id: TokenInvalidError()})
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_false_when_tokens_can_not_be_refreshed(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens(
+            {
+                self.main.character_id: IncompleteResponseError(),
+                self.alt.character_id: IncompleteResponseError(),
+            }
+        )
+
+        # then
+        self.assertFalse(got)
+
+    def test_should_be_true_when_one_is_rejected_and_one_can_not_be_refreshed(
+        self, mock_get_by_id
+    ):
+        # given
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens(
+            {
+                self.main.character_id: IncompleteResponseError(),
+                self.alt.character_id: TokenInvalidError(),
+            }
+        )
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_true_when_a_member_is_not_in_auth(self, mock_get_by_id):
+        # given
+        self.corporation.member_count = 3
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_false_when_corporation_can_not_be_fetched(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = None
+        Token.objects.filter(user=self.user).delete()
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertFalse(got)
+
+    def test_should_be_false_when_expired_tokens_can_be_refreshed(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens(
+            {self.main.character_id: None, self.alt.character_id: None}
+        )
+
+        # then
+        self.assertFalse(got)
+
+    def test_should_be_true_when_one_is_missing_and_one_can_not_be_refreshed(
+        self, mock_get_by_id
+    ):
+        # given
+        mock_get_by_id.return_value = self.corporation
+        Token.objects.filter(character_id=self.alt.character_id).delete()
+
+        # when
+        got = self._is_missing_tokens(
+            {self.main.character_id: IncompleteResponseError()}
+        )
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_keep_tokens_which_can_not_be_refreshed_only(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        self._is_missing_tokens(
+            {
+                self.main.character_id: IncompleteResponseError(),
+                self.alt.character_id: TokenInvalidError(),
+            }
+        )
+
+        # then
+        self.assertEqual(Token.objects.get().character_id, self.main.character_id)
+
+    def test_should_be_true_when_a_member_belongs_to_other_user(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+        add_character_to_user(
+            UserMainRequestorFactory(), self.alt, scopes=["special_scope"]
+        )
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_true_when_corporation_is_closed(self, mock_get_by_id):
+        # given
+        self.corporation.member_count = 0
+        mock_get_by_id.return_value = self.corporation
+
+        # when
+        got = self._is_missing_tokens()
+
+        # then
+        self.assertTrue(got)
+
+    def test_should_be_false_when_no_scopes_are_required(self, mock_get_by_id):
+        # given
+        mock_get_by_id.return_value = self.corporation
+        for token in Token.objects.filter(user=self.user):
+            token.scopes.clear()
+
+        # when
+        with patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": []}):
+            got = self._is_missing_tokens()
 
         # then
         self.assertFalse(got)

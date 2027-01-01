@@ -1,10 +1,19 @@
 from datetime import timedelta
 from http import HTTPStatus
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pook
 
+from django.core.cache import cache
 from django.utils.timezone import now
+from esi.errors import IncompleteResponseError, TokenInvalidError
+from esi.exceptions import (
+    ESIBucketLimitException,
+    ESIErrorLimitException,
+    HTTPServerError,
+)
+from esi.models import Token
 from eveuniverse.tests.testdata.factories_2 import (
     EveEntityAllianceFactory,
     EveEntityCharacterFactory,
@@ -19,6 +28,7 @@ from app_utils.testdata_factories import (
 from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
 from standingsrequests.constants import CreateCharacterRequestResult
+from standingsrequests.helpers.eve_corporation import EveCorporationHelper
 from standingsrequests.models import (
     AbstractStandingsRequest,
     Contact,
@@ -32,6 +42,7 @@ from standingsrequests.tests.factories import (
     ContactCharacterFactory,
     ContactCorporationFactory,
     ContactSetFactory,
+    EveCorporationHelperFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
@@ -672,12 +683,12 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
             my_revocation.reason, StandingRevocation.Reason.LOST_PERMISSION
         )
 
-    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing")
+    @patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
     def test_should_create_revocation_when_corporation_is_missing_token(
-        self, mock_can_request_corporation_standing
+        self, mock_is_missing_tokens
     ):
         # given
-        mock_can_request_corporation_standing.return_value = False
+        mock_is_missing_tokens.return_value = True
         user = UserMainRequestorFactory()
         rq = StandingRequestCorporationFactory(user=user)
 
@@ -740,12 +751,12 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
                     revocation,
                 )
 
-    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing")
+    @patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
     def test_should_not_add_second_revocation_when_corporation_is_missing_token(
-        self, mock_can_request_corporation_standing
+        self, mock_is_missing_tokens
     ):
         # given
-        mock_can_request_corporation_standing.return_value = False
+        mock_is_missing_tokens.return_value = True
         sr = StandingRequestCorporationFactory(effective=True)
         revocation = StandingRevocationCorporationFactory(
             contact_id=sr.contact_id, action_date=now()
@@ -757,12 +768,12 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         # then
         self.assertEqual(StandingRevocation.objects.get(), revocation)
 
-    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing")
+    @patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
     def test_keep_corp_standing_request_when_all_token_recorded(
-        self, mock_can_request_corporation_standing
+        self, mock_is_missing_tokens
     ):
         # given
-        mock_can_request_corporation_standing.return_value = True
+        mock_is_missing_tokens.return_value = False
         user = UserMainRequestorFactory()
         StandingRequestCorporationFactory(user=user)
 
@@ -770,6 +781,194 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         StandingRequest.objects.validate_requests()
 
         # then
+        self.assertFalse(StandingRevocation.objects.exists())
+
+
+class TestStandingsRequest_ValidateRequests_EsiProblems(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+        # user does not own any member of the corporation
+        self.sr = StandingRequestCorporationFactory(effective=True)
+
+    @staticmethod
+    def _make_esi_corporation(alliance_id: int | None = None) -> SimpleNamespace:
+        """Return a corporation with one member as returned by the ESI client."""
+        return SimpleNamespace(
+            alliance_id=alliance_id,
+            ceo_id=90000001,
+            member_count=1,
+            name="corporation",
+            ticker="CORP",
+        )
+
+    def _give_user_all_tokens(self):
+        corporation = EveCorporationInfoFactory(corporation_id=self.sr.contact_id)
+        add_character_to_user(
+            self.sr.user,
+            EveCharacterFactory(corporation=corporation),
+            scopes=["required_scope"],
+        )
+
+    def _validate_requests(self, **esi_result) -> int:
+        with patch("esi.openapi_clients.EsiOperation.result", **esi_result):
+            return StandingRequest.objects.validate_requests()
+
+    def test_should_keep_corporation_when_esi_has_problems(self):
+        cases = {
+            "server error": HTTPServerError(503, {}, None),
+            "error limit": ESIErrorLimitException(reset=10),
+            "bucket limit": ESIBucketLimitException(bucket=MagicMock(), reset=10),
+        }
+        for name, ex in cases.items():
+            with self.subTest(name):
+                # when
+                got = self._validate_requests(side_effect=ex)
+
+                # then
+                self.assertEqual(got, 0)
+                self.assertFalse(StandingRevocation.objects.exists())
+                self.assertTrue(StandingRequest.objects.filter(pk=self.sr.pk).exists())
+
+    def test_should_still_validate_other_requests(self):
+        # given
+        other = StandingRequestCharacterFactory(user=UserFactory(), effective=True)
+
+        # when
+        got = self._validate_requests(side_effect=ESIErrorLimitException(reset=10))
+
+        # then
+        self.assertEqual(got, 1)
+        self.assertEqual(StandingRevocation.objects.get().contact_id, other.contact_id)
+
+    def test_should_revoke_corporation_when_user_lost_permission(self):
+        # given
+        StandingRequest.objects.update(user=UserFactory())
+
+        # when
+        self._validate_requests(side_effect=HTTPServerError(503, {}, None))
+
+        # then
+        revocation = StandingRevocation.objects.get(contact_id=self.sr.contact_id)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
+
+    def test_should_revoke_corporation_when_esi_is_available_again(self):
+        # given
+        self._validate_requests(side_effect=HTTPServerError(503, {}, None))
+
+        # when
+        self._validate_requests(return_value=self._make_esi_corporation())
+
+        # then
+        revocation = StandingRevocation.objects.get(contact_id=self.sr.contact_id)
+        self.assertEqual(
+            revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+        )
+
+    def test_should_keep_corporation_in_all_states(self):
+        # given
+        StandingRequest.objects.all().delete()
+        StandingRequestCorporationFactory()  # pending
+        StandingRequestCorporationFactory(actioned=True)
+        StandingRequestCorporationFactory(effective=True)
+        before = list(StandingRequest.objects.order_by("pk").values())
+
+        # when
+        got = self._validate_requests(side_effect=HTTPServerError(503, {}, None))
+
+        # then
+        self.assertEqual(got, 0)
+        self.assertEqual(list(StandingRequest.objects.order_by("pk").values()), before)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_keep_corporation_when_alliance_name_can_not_be_resolved(self):
+        # when
+        with patch(
+            "standingsrequests.helpers.eve_corporation.EveEntity.objects.resolve_name",
+            side_effect=HTTPServerError(503, {}, None),
+        ):
+            got = self._validate_requests(
+                return_value=self._make_esi_corporation(alliance_id=99000001)
+            )
+
+        # then
+        self.assertEqual(got, 0)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_revoke_cached_corporation_when_esi_has_problems(self):
+        # given
+        cached = EveCorporationHelperFactory(
+            corporation_id=self.sr.contact_id, member_count=1
+        )
+        cache.set(EveCorporationHelper._get_cache_key(self.sr.contact_id), cached)
+
+        # when
+        got = self._validate_requests(side_effect=HTTPServerError(503, {}, None))
+
+        # then
+        self.assertEqual(got, 1)
+        revocation = StandingRevocation.objects.get(contact_id=self.sr.contact_id)
+        self.assertEqual(
+            revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+        )
+
+    def test_should_revoke_only_corporations_which_can_be_checked(self):
+        # given
+        other = StandingRequestCorporationFactory(effective=True)
+
+        def result(operation, **_kwargs):
+            if operation._kwargs["corporation_id"] == other.contact_id:
+                return self._make_esi_corporation()
+            raise HTTPServerError(503, {}, None)
+
+        # when
+        got = self._validate_requests(new=result)
+
+        # then
+        self.assertEqual(got, 1)
+        self.assertEqual(StandingRevocation.objects.get().contact_id, other.contact_id)
+
+    @patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["required_scope"]})
+    def test_should_keep_corporation_when_sso_is_not_available(self):
+        # given
+        self._give_user_all_tokens()
+        Token.objects.update(created=now() - timedelta(days=1))
+
+        # when
+        with patch.object(Token, "refresh", side_effect=IncompleteResponseError):
+            got = self._validate_requests(return_value=self._make_esi_corporation())
+
+        # then
+        self.assertEqual(got, 0)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    @patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["required_scope"]})
+    def test_should_revoke_corporation_when_token_was_rejected(self):
+        # given
+        self._give_user_all_tokens()
+        Token.objects.update(created=now() - timedelta(days=1))
+
+        # when
+        with patch.object(Token, "refresh", side_effect=TokenInvalidError):
+            got = self._validate_requests(return_value=self._make_esi_corporation())
+
+        # then
+        self.assertEqual(got, 1)
+        revocation = StandingRevocation.objects.get(contact_id=self.sr.contact_id)
+        self.assertEqual(
+            revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+        )
+
+    @patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["required_scope"]})
+    def test_should_keep_corporation_with_all_tokens_when_esi_is_available_again(self):
+        # given
+        self._give_user_all_tokens()
+        self._validate_requests(side_effect=HTTPServerError(503, {}, None))
+
+        # when
+        got = self._validate_requests(return_value=self._make_esi_corporation())
+
+        # then
+        self.assertEqual(got, 0)
         self.assertFalse(StandingRevocation.objects.exists())
 
 

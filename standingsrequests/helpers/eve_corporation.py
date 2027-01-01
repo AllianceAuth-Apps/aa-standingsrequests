@@ -154,7 +154,7 @@ class EveCorporationHelper:
     def fetch_corporation_from_api(
         cls, corporation_id: int
     ) -> Optional["EveCorporationHelper"]:
-        """Fetch a corporation from ESI. Return None on HTTP errors."""
+        """Fetch a corporation from ESI. Return None when ESI is not available."""
         logger.debug(
             "Attempting to fetch corporation from ESI with id %s", corporation_id
         )
@@ -162,7 +162,12 @@ class EveCorporationHelper:
             obj = esi.client.Corporation.GetCorporationsCorporationId(
                 corporation_id=corporation_id
             ).result(use_etag=False)
-        except HTTPError:
+            alliance_name = (
+                EveEntity.objects.resolve_name(obj.alliance_id)
+                if obj.alliance_id
+                else None
+            )
+        except (HTTPError, ESIBucketLimitException, ESIErrorLimitException):
             logger.exception(
                 "Failed to fetch corporation from ESI with id %i", corporation_id
             )
@@ -177,7 +182,7 @@ class EveCorporationHelper:
         }
         if obj.alliance_id:
             args["alliance_id"] = obj.alliance_id
-            args["alliance_name"] = EveEntity.objects.resolve_name(obj.alliance_id)
+            args["alliance_name"] = alliance_name
 
         return cls(**args)
 
@@ -212,17 +217,8 @@ class EveCorporationHelper:
         logger.info(
             "Completed fetching %d corporations from ESI", len(corporation_ids_unique)
         )
-        results = []
-        for future in futures:
-            try:
-                corporation = future.result()
-            except (ESIBucketLimitException, ESIErrorLimitException) as ex:
-                logger.warning("Could not fetch corporation from ESI: %s", ex)
-                continue
-
-            if corporation is not None:
-                results.append(corporation)
-
+        results_raw = (f.result() for f in futures)
+        results = [obj for obj in results_raw if obj is not None]
         return results
 
 
@@ -245,3 +241,20 @@ def user_can_request_corporation_standing(user: User, corporation_id: int) -> bo
         and corporation.user_has_all_member_tokens(user)
     )
     return is_permitted
+
+
+def user_is_missing_corporation_tokens(user: User, corporation_id: int) -> bool:
+    """Report whether a user is missing tokens for a corporation.
+
+    Returns False when this can not be checked, e.g. because ESI is down.
+    """
+    corporation = EveCorporationHelper.get_by_id(corporation_id)
+    if corporation is None:
+        return False
+
+    if corporation.user_has_all_member_tokens(user):
+        return False
+
+    # The check above deletes invalid tokens, but also ignores tokens
+    # which could not be refreshed. Those are not missing, so count them too.
+    return not corporation.user_has_all_member_tokens(user, quick_check=True)

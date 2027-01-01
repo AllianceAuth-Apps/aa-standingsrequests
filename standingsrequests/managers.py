@@ -28,6 +28,7 @@ from standingsrequests.core import app_config, scopes
 from standingsrequests.core.contact_types import ContactTypeId
 from standingsrequests.helpers.eve_corporation import (
     user_can_request_corporation_standing,
+    user_is_missing_corporation_tokens,
 )
 from standingsrequests.providers import esi
 
@@ -445,7 +446,7 @@ class StandingRequestManager(AbstractStandingsRequestManager):
                 reason = StandingRevocation.Reason.LOST_PERMISSION
                 is_valid = False
 
-            elif sr.is_corporation and not user_can_request_corporation_standing(
+            elif sr.is_corporation and user_is_missing_corporation_tokens(
                 user=sr.user, corporation_id=sr.contact_id
             ):
                 logger.debug("Request is invalid, not all corp API keys recorded.")

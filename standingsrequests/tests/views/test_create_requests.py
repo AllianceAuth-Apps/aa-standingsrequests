@@ -1,3 +1,4 @@
+import datetime as dt
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
@@ -7,7 +8,10 @@ from django.core.cache import cache
 from django.http import Http404
 from django.test import RequestFactory
 from django.urls import reverse
+from django.utils.timezone import now
+from esi.errors import IncompleteResponseError
 from esi.exceptions import ESIErrorLimitException, HTTPServerError
+from esi.models import Token
 from eveuniverse.tests.testdata.factories_2 import (
     EveEntityAllianceFactory,
     EveEntityCharacterFactory,
@@ -15,12 +19,13 @@ from eveuniverse.tests.testdata.factories_2 import (
 )
 
 from allianceauth.eveonline.models import EveCharacter
-from app_utils.testdata_factories import EveCharacterFactory
+from app_utils.testdata_factories import EveCharacterFactory, EveCorporationInfoFactory
 from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
 from standingsrequests.models import StandingRequest
 from standingsrequests.tests.factories import (
     ContactSetFactory,
+    EveCorporationHelperFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
@@ -690,3 +695,83 @@ class TestRequestCorporationsWhenEsiIsDown(TestCaseWithClearCache):
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(response.context["corps"], [])
+
+    def test_should_not_create_request_and_show_error_when_error_limit_is_reached(self):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        with (
+            patch(
+                "esi.openapi_clients.EsiOperation.result",
+                side_effect=ESIErrorLimitException(reset=10),
+            ),
+            patch(VIEWS_PATH + ".messages.error") as mock_error,
+        ):
+            response = self.client.post(
+                reverse(
+                    "standingsrequests:request_corp_standing", args=[corporation.id]
+                )
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertTrue(mock_error.called)
+
+    def test_should_not_create_request_and_show_error_when_esi_is_down(self):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        with (
+            patch(
+                "esi.openapi_clients.EsiOperation.result",
+                side_effect=HTTPServerError(503, {}, None),
+            ),
+            patch(VIEWS_PATH + ".messages.error") as mock_error,
+        ):
+            response = self.client.post(
+                reverse(
+                    "standingsrequests:request_corp_standing", args=[corporation.id]
+                )
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertTrue(mock_error.called)
+
+    @patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["required_scope"]})
+    def test_should_not_create_request_and_show_error_when_sso_is_down(self):
+        # given
+        corporation = EveCorporationInfoFactory(member_count=1)
+        user = UserMainRequestorFactory(
+            main_character__character=EveCharacterFactory(corporation=corporation),
+            main_character__scopes=["required_scope"],
+        )
+        Token.objects.update(created=now() - dt.timedelta(days=1))
+        EveEntityCorporationFactory(id=corporation.corporation_id)
+        self.client.force_login(user)
+
+        # when
+        with (
+            patch(
+                "standingsrequests.helpers.eve_corporation."
+                "EveCorporationHelper.get_by_id",
+                return_value=EveCorporationHelperFactory(corporation=corporation),
+            ),
+            patch.object(Token, "refresh", side_effect=IncompleteResponseError),
+            patch(VIEWS_PATH + ".messages.error") as mock_error,
+        ):
+            response = self.client.post(
+                reverse(
+                    "standingsrequests:request_corp_standing",
+                    args=[corporation.corporation_id],
+                )
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertTrue(mock_error.called)
