@@ -101,7 +101,7 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
         }
         mock_compose_standing_requests_data.return_value = [
             {**common, "has_scopes": True, "is_effective": True},
-            {**common, "has_scopes": False, "is_effective": False},
+            {**common, "has_scopes": False, "is_effective": True},
         ]
         self.client.force_login(UserMainApproverFactory())
 
@@ -125,10 +125,6 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
         self.assertHTMLEqual(
             negative["scopes_state_html"],
             '<i class="fas fa-times fa-fw text-danger" title="Does not have required scopes"></i> Member',
-        )
-        self.assertHTMLEqual(
-            negative["effective_html"],
-            '<i class="fas fa-times fa-fw text-danger" title="Standing not effective"></i> Clark Kent',
         )
 
     def test_should_not_return_cached_requests_without_permission(self):

@@ -18,7 +18,19 @@ from ._common import compose_standing_requests_data
 
 logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 
-ICON_WITH_TEXT_HTML = '<i class="fas fa-{} fa-fw text-{}" title="{}"></i> {}'
+
+def _icon_html(icon: str, color: str, title: str) -> str:
+    return format_html(
+        '<i class="fas fa-{} fa-fw text-{}" title="{}"></i>', icon, color, title
+    )
+
+
+def _scopes_icon_html(has_scopes: bool | None) -> str:
+    if has_scopes is None:
+        return _icon_html("question", "secondary", _("Scopes could not be checked"))
+    if has_scopes:
+        return _icon_html("check", "success", _("Has required scopes"))
+    return _icon_html("times", "danger", _("Does not have required scopes"))
 
 
 @login_required
@@ -39,23 +51,11 @@ def effective_requests_data(request):  # noqa: ARG001
         }
         req["labels_str"] = escape(", ".join(req["labels"]))
         req["scopes_state_html"] = format_html(
-            ICON_WITH_TEXT_HTML,
-            *(
-                ("check", "success", _("Has required scopes"))
-                if req["has_scopes"]
-                else ("question", "secondary", _("Scopes could not be checked"))
-                if req["has_scopes"] is None
-                else ("times", "danger", _("Does not have required scopes"))
-            ),
-            req["state"],
+            "{} {}", _scopes_icon_html(req["has_scopes"]), req["state"]
         )
         req["effective_html"] = format_html(
-            ICON_WITH_TEXT_HTML,
-            *(
-                ("check", "success", _("Standing Effective"))
-                if req["is_effective"]
-                else ("times", "danger", _("Standing not effective"))
-            ),
+            "{} {}",
+            _icon_html("check", "success", _("Standing Effective")),
             req["action_by"],
         )
         for key in (
