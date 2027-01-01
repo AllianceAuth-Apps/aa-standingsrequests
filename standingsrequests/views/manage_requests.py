@@ -136,7 +136,7 @@ def manage_revocations_write(request: HttpRequest, contact_id):
         if actioned > 0:
             return HttpResponse("")
 
-        return HttpResponseNotFound
+        return HttpResponseNotFound()
 
     if request.method == "DELETE":
         standing_revocations_qs = StandingRevocation.objects.filter(

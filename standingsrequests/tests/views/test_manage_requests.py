@@ -307,6 +307,77 @@ class TestManageRevocationsWrite(NoSocketsTestCase):
         self.assertFalse(mock_create_from_standing_request.called)
         self.assertFalse(mock_notify.called)
 
+    def test_should_return_404_response_when_confirming_missing_revocation(
+        self, mock_create_from_standing_request: MagicMock, mock_notify: MagicMock
+    ):
+        # given
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": 666},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        self.assertFalse(mock_create_from_standing_request.called)
+        self.assertFalse(mock_notify.called)
+
+    def test_should_return_404_response_when_revocation_already_confirmed(
+        self, mock_create_from_standing_request: MagicMock, mock_notify: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCharacterFactory(
+            action_by=UserMainApproverFactory(), action_date=now()
+        )
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        action_by, action_date = sr.action_by, sr.action_date
+        sr.refresh_from_db()
+        self.assertEqual(sr.action_by, action_by)
+        self.assertEqual(sr.action_date, action_date)
+        self.assertFalse(sr.is_effective)
+        self.assertFalse(mock_create_from_standing_request.called)
+        self.assertFalse(mock_notify.called)
+
+    def test_should_return_404_response_when_revocation_is_effective(
+        self, mock_create_from_standing_request: MagicMock, mock_notify: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCharacterFactory(effective=True)
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        action_by, action_date = sr.action_by, sr.action_date
+        sr.refresh_from_db()
+        self.assertEqual(sr.action_by, action_by)
+        self.assertEqual(sr.action_date, action_date)
+        self.assertTrue(sr.is_effective)
+        self.assertFalse(mock_create_from_standing_request.called)
+        self.assertFalse(mock_notify.called)
+
     def test_should_delete_sr_when_found_and_not_notify_requestor(
         self, mock_create_from_standing_request: MagicMock, mock_notify: MagicMock
     ):
