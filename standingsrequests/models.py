@@ -117,7 +117,7 @@ class ContactSet(models.Model):
         for alt in owned_characters_qs:
             user = alt.character_ownership.user
             standing_request_exists = StandingRequest.objects.filter(
-                user=user, contact_id=alt.character_id
+                contact_id=alt.character_id
             ).exists()
             standing_revocation_exists = StandingRevocation.objects.filter(
                 contact_id=alt.character_id

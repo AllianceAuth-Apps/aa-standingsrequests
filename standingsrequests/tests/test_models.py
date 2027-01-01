@@ -9,6 +9,7 @@ from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
 from standingsrequests.models import (
     AbstractStandingsRequest,
+    RequestLogEntry,
     StandingRequest,
     StandingRevocation,
 )
@@ -197,6 +198,63 @@ class TestContactSet_GenerateStandingRequestsForBlueAlts(NoSocketsTestCase):
         # then
         req.refresh_from_db()
         self.assertFalse(req.is_effective)
+
+    def test_should_not_change_request_of_previous_owner(self):
+        # given
+        user = UserMainRequestorFactory(main_character__character=self.main_character)
+        alt = EveCharacterFactory()
+        add_character_to_user(user, alt, scopes=["dummy"])
+        cs = ContactSetFactory()
+        ContactCharacterFactory(contact_set=cs, contact_id=alt.character_id, standing=5)
+        sr = StandingRequestCharacterFactory(
+            contact_id=alt.character_id, effective=True
+        )
+        expected = StandingRequest.objects.values().get(pk=sr.pk)
+
+        # when
+        result = cs.generate_standing_requests_for_blue_alts()
+
+        # then
+        self.assertEqual(result, 0)
+        self.assertEqual(StandingRequest.objects.values().get(), expected)
+        self.assertFalse(RequestLogEntry.objects.exists())
+
+    @patch("standingsrequests.managers.SR_NOTIFICATIONS_ENABLED", False)
+    @patch("standingsrequests.managers.app_config.standings_source_entity", Mock())
+    def test_should_make_pending_request_of_previous_owner_effective_for_new_owner(
+        self,
+    ):
+        # given
+        user = UserMainRequestorFactory(main_character__character=self.main_character)
+        alt = EveCharacterFactory()
+        add_character_to_user(user, alt, scopes=["dummy"])
+        cs = ContactSetFactory()
+        ContactCharacterFactory(contact_set=cs, contact_id=alt.character_id, standing=5)
+        StandingRequestCharacterFactory(contact_id=alt.character_id)
+
+        # when
+        cs.generate_standing_requests_for_blue_alts()
+        StandingRequest.objects.process_requests()
+
+        # then
+        sr = StandingRequest.objects.get()
+        self.assertTrue(sr.is_effective)
+        self.assertEqual(sr.user, user)
+
+    def test_should_not_create_request_when_revocation_exists(self):
+        # given
+        user = UserMainRequestorFactory(main_character__character=self.main_character)
+        alt = EveCharacterFactory()
+        add_character_to_user(user, alt, scopes=["dummy"])
+        cs = ContactSetFactory()
+        ContactCharacterFactory(contact_set=cs, contact_id=alt.character_id, standing=5)
+        StandingRevocationCharacterFactory(contact_id=alt.character_id)
+
+        # when
+        cs.generate_standing_requests_for_blue_alts()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
 
     def test_should_not_create_requests_for_non_blue_alts(self):
         # given

@@ -14,6 +14,7 @@ from esi.models import Token
 from eveuniverse.models import EveEntity
 from eveuniverse.tasks import create_eve_entities
 
+from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.eveonline.models import EveCharacter
 from allianceauth.notifications import notify
 from allianceauth.services.hooks import get_extension_logger
@@ -242,12 +243,31 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
     def filter_corporations(self) -> models.QuerySet:
         return self.filter(contact_type_id=ContactTypeId.CORPORATION)
 
+    def update_character_owners(self) -> None:
+        """Assign requests for characters to the current owners of the characters.
+
+        Standings belong to characters, so an owner change must not affect them.
+        """
+        requests = self.filter_characters()
+        owners = dict(
+            CharacterOwnership.objects.filter(
+                character__character_id__in=requests.values("contact_id")
+            ).values_list("character__character_id", "user_id")
+        )
+        for obj in requests:
+            user_id = owners.get(obj.contact_id)
+            if user_id and obj.user_id != user_id:
+                # unlike save() this ignores requests deleted in the meantime
+                self.filter(pk=obj.pk).update(user_id=user_id)
+
     def process_requests(self) -> None:
         """Process all the Standing requests/revocation objects"""
         from standingsrequests.models import AbstractStandingsRequest
 
         if self.model is AbstractStandingsRequest:
             raise TypeError("Can not be called from abstract objects")
+
+        self.update_character_owners()
 
         organization = app_config.standings_source_entity()
         organization_name = organization.name if organization else ""
@@ -414,6 +434,7 @@ class StandingRequestManager(AbstractStandingsRequestManager):
         from standingsrequests.models import StandingRequest, StandingRevocation
 
         logger.debug("Validating standings requests")
+        self.update_character_owners()
         invalid_count = 0
         sr: StandingRequest
         for sr in self.all():

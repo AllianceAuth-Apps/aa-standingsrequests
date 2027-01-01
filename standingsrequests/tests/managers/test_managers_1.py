@@ -407,9 +407,194 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
             [call.kwargs["user"] for call in mock_notify.call_args_list], [sr.user]
         )
 
+    def test_should_notify_current_owner_of_character(self, mock_notify):
+        # given
+        character = EveCharacterFactory()
+        owner = UserMainRequestorFactory()
+        add_character_to_user(owner, character)
+        ContactCharacterFactory(contact_id=character.character_id, standing=5)
+        StandingRequestCharacterFactory(contact_id=character.character_id)
+
+        # when
+        with patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True):
+            StandingRequest.objects.process_requests()
+
+        # then
+        self.assertEqual(
+            [call.kwargs["user"] for call in mock_notify.call_args_list], [owner]
+        )
+
+    def test_should_notify_current_owner_about_revocation_without_user(
+        self, mock_notify
+    ):
+        # given
+        character = EveCharacterFactory()
+        owner = UserMainRequestorFactory()
+        add_character_to_user(owner, character)
+        ContactCharacterFactory(contact_id=character.character_id, standing=0)
+        StandingRevocationCharacterFactory(contact_id=character.character_id, user=None)
+
+        # when
+        with patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True):
+            StandingRevocation.objects.process_requests()
+
+        # then
+        self.assertEqual(
+            [call.kwargs["user"] for call in mock_notify.call_args_list], [owner]
+        )
+
     def test_raise_exception_when_called_from_abstract_class(self, mock_notify):
         with self.assertRaises(TypeError):
             AbstractStandingsRequest.objects.process_requests()
+
+
+class TestAbstractStandingsRequest_UpdateCharacterOwners(NoSocketsTestCase):
+    def test_should_ignore_request_deleted_during_the_update(self):
+        # given
+        requests, owners = [], []
+        for _ in range(2):
+            character = EveCharacterFactory()
+            owner = UserMainRequestorFactory()
+            add_character_to_user(owner, character)
+            owners.append(owner)
+            requests.append(
+                StandingRequestCharacterFactory(contact_id=character.character_id)
+            )
+        # both requests are loaded already when the first one is deleted
+        loaded = MagicMock()
+        loaded.__iter__.return_value = iter(
+            list(StandingRequest.objects.order_by("pk"))
+        )
+        loaded.values.return_value = [obj.contact_id for obj in requests]
+        StandingRequest.objects.get(pk=requests[0].pk).delete()
+
+        # when
+        with patch(
+            MANAGERS_PATH + ".StandingRequestManager.filter_characters",
+            return_value=loaded,
+        ):
+            StandingRequest.objects.update_character_owners()
+
+        # then
+        obj = StandingRequest.objects.get()
+        self.assertEqual(obj.pk, requests[1].pk)
+        self.assertEqual(obj.user, owners[1])
+
+    def test_should_change_user_only_when_character_has_new_owner(self):
+        for factory in [
+            StandingRequestCharacterFactory,
+            StandingRevocationCharacterFactory,
+        ]:
+            model = factory._meta.model
+            with self.subTest(model=model.__name__):
+                # given
+                character = EveCharacterFactory()
+                owner = UserMainRequestorFactory()
+                add_character_to_user(owner, character)
+                obj = factory(contact_id=character.character_id, effective=True)
+                expected = model.objects.values().get(pk=obj.pk)
+                expected["user_id"] = owner.pk
+
+                # when
+                model.objects.update_character_owners()
+
+                # then
+                self.assertEqual(model.objects.values().get(pk=obj.pk), expected)
+
+    def test_should_keep_state_when_character_has_new_owner(self):
+        for state in [{}, {"actioned": True}]:
+            with self.subTest(state=state):
+                # given
+                character = EveCharacterFactory()
+                owner = UserMainRequestorFactory()
+                add_character_to_user(owner, character)
+                sr = StandingRequestCharacterFactory(
+                    contact_id=character.character_id, **state
+                )
+                expected = StandingRequest.objects.values().get(pk=sr.pk)
+                expected["user_id"] = owner.pk
+
+                # when
+                StandingRequest.objects.update_character_owners()
+
+                # then
+                self.assertEqual(
+                    StandingRequest.objects.values().get(pk=sr.pk), expected
+                )
+
+    def test_should_assign_each_character_to_its_own_owner(self):
+        # given
+        previous_owner = UserMainRequestorFactory()
+        expected = {}
+        for _ in range(2):
+            character = EveCharacterFactory()
+            owner = UserMainRequestorFactory()
+            add_character_to_user(owner, character)
+            StandingRequestCharacterFactory(
+                contact_id=character.character_id, user=previous_owner
+            )
+            expected[character.character_id] = owner.pk
+        unowned = StandingRequestCharacterFactory(user=previous_owner)
+        expected[unowned.contact_id] = previous_owner.pk
+
+        # when
+        StandingRequest.objects.update_character_owners()
+
+        # then
+        self.assertEqual(
+            dict(StandingRequest.objects.values_list("contact_id", "user_id")),
+            expected,
+        )
+
+    def test_should_set_owner_when_revocation_has_no_user(self):
+        # given
+        character = EveCharacterFactory()
+        owner = UserMainRequestorFactory()
+        add_character_to_user(owner, character)
+        StandingRevocationCharacterFactory(contact_id=character.character_id, user=None)
+
+        # when
+        StandingRevocation.objects.update_character_owners()
+
+        # then
+        self.assertEqual(StandingRevocation.objects.get().user, owner)
+
+    def test_should_keep_user_when_owner_has_not_changed(self):
+        # given
+        character = EveCharacterFactory()
+        owner = UserMainRequestorFactory()
+        add_character_to_user(owner, character)
+        StandingRequestCharacterFactory(contact_id=character.character_id, user=owner)
+
+        # when
+        StandingRequest.objects.update_character_owners()
+
+        # then
+        self.assertEqual(StandingRequest.objects.get().user, owner)
+
+    def test_should_keep_user_when_character_has_no_owner(self):
+        # given
+        character = EveCharacterFactory()
+        sr = StandingRequestCharacterFactory(contact_id=character.character_id)
+
+        # when
+        StandingRequest.objects.update_character_owners()
+
+        # then
+        self.assertEqual(StandingRequest.objects.get().user, sr.user)
+
+    def test_should_keep_user_of_corporation_request(self):
+        # given
+        corporation = EveCorporationInfoFactory()
+        member = EveCharacterFactory(corporation=corporation)
+        add_character_to_user(UserMainRequestorFactory(), member)
+        sr = StandingRequestCorporationFactory(contact_id=corporation.corporation_id)
+
+        # when
+        StandingRequest.objects.update_character_owners()
+
+        # then
+        self.assertEqual(StandingRequest.objects.get().user, sr.user)
 
 
 class TestAbstractStandingsRequest_PendingRequests(NoSocketsTestCase):
@@ -484,6 +669,37 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         self.assertEqual(
             my_revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
         )
+
+    def test_should_not_create_revocation_when_new_owner_has_permission(self):
+        # given
+        character = EveCharacterFactory()
+        add_character_to_user(UserMainRequestorFactory(), character)
+        StandingRequestCharacterFactory(
+            contact_id=character.character_id, user=UserFactory(), effective=True
+        )
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_create_revocation_when_new_owner_has_no_permission(self):
+        # given
+        character = EveCharacterFactory()
+        owner = UserMainFactory()
+        add_character_to_user(owner, character)
+        StandingRequestCharacterFactory(
+            contact_id=character.character_id, effective=True
+        )
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        revocation = StandingRevocation.objects.get(contact_id=character.character_id)
+        self.assertEqual(revocation.user, owner)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
     def test_should_not_add_second_revocation_when_no_permission(self):
         for state in ["pending", "actioned"]:

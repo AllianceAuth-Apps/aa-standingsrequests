@@ -2,6 +2,9 @@
 
 import logging
 
+from django.contrib.auth.models import User
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
 
 from allianceauth import hooks
@@ -30,25 +33,44 @@ class StandingsRequestService(ServicesHook):
         Revocations are created without user, because Auth also calls this
         while the user is being deleted.
         """
-        self._delete_requests(user, revocation_user=None)
+        self._delete_if_main_exists(user, revocation_user=None)
 
     def validate_user(self, user):
         """Delete the standing requests of a user who lost access."""
         logger.debug("Validating user %s standings", user)
         if not self.service_active_for_user(user):
-            self._delete_requests(user, revocation_user=user)
+            self._delete_if_main_exists(user, revocation_user=user)
 
-    def _delete_requests(self, user, revocation_user):
-        logger.debug("Deleting user %s standings", user)
-        for standing_request in StandingRequest.objects.filter(user=user):
-            standing_request.delete(
-                reason=StandingRevocation.Reason.LOST_PERMISSION,
-                revocation_user=revocation_user,
-            )
+    def _delete_if_main_exists(self, user, revocation_user):
+        """Delete requests, except when the user has no main character.
+
+        The main might just be moving to another user, whom Auth stores later.
+        These requests are left to the periodic validation.
+        """
+        if user.profile.main_character:
+            _delete_requests(user, revocation_user=revocation_user)
 
     def service_active_for_user(self, user):
         """Report whether a user has access to the service."""
         return user.has_perm(self.access_perm)
+
+
+def _delete_requests(user, revocation_user):
+    if not StandingRequest.objects.filter(user=user).exists():
+        return
+
+    logger.debug("Deleting user %s standings", user)
+    for standing_request in StandingRequest.objects.filter(user=user):
+        standing_request.delete(
+            reason=StandingRevocation.Reason.LOST_PERMISSION,
+            revocation_user=revocation_user,
+        )
+
+
+@receiver(pre_delete, sender=User)
+def delete_requests_of_deleted_user(instance, **kwargs):
+    """Delete the requests of a user, before the user is deleted."""
+    _delete_requests(instance, revocation_user=None)
 
 
 @hooks.register("services_hook")
