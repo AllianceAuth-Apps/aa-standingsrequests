@@ -31,6 +31,7 @@ from standingsrequests.models import (
 from standingsrequests.tests.factories import (
     ContactCharacterFactory,
     ContactCorporationFactory,
+    ContactSetFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
@@ -285,6 +286,61 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
 
         # then
         self.assertEqual(mock_notify.call_count, 2)
+
+    def test_should_notify_manager_and_user_about_timed_out_request(self, mock_notify):
+        # given
+        contact = ContactCharacterFactory(standing=-5)
+        sr = StandingRequestCharacterFactory(
+            contact_id=contact.contact_id,
+            actioned=True,
+            action_date=now() - timedelta(hours=25),
+        )
+        manager = sr.action_by
+
+        # when
+        with (
+            patch(MODELS_PATH + ".SR_STANDING_TIMEOUT_HOURS", 24),
+            patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True),
+        ):
+            StandingRequest.objects.process_requests()
+
+        # then
+        calls = [call.kwargs for call in mock_notify.call_args_list]
+        self.assertEqual([obj["user"] for obj in calls], [manager, sr.user])
+        for obj in calls:
+            self.assertIsInstance(obj["message"], str)
+            self.assertIn(contact.name, obj["message"])
+            self.assertIn(sr.user.username, obj["message"])
+
+    def test_should_reset_all_timed_out_revocations_when_one_has_no_user(
+        self, mock_notify
+    ):
+        # given
+        contact_set = ContactSetFactory()
+        manager = UserMainApproverFactory()
+        user = UserMainRequestorFactory()
+        for revocation_user in [None, user]:
+            contact = ContactCharacterFactory(contact_set=contact_set, standing=5)
+            StandingRevocationCharacterFactory(
+                contact_id=contact.contact_id,
+                user=revocation_user,
+                action_by=manager,
+                action_date=now() - timedelta(hours=25),
+            )
+
+        # when
+        with (
+            patch(MODELS_PATH + ".SR_STANDING_TIMEOUT_HOURS", 24),
+            patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True),
+        ):
+            StandingRevocation.objects.process_requests()
+
+        # then
+        self.assertEqual(StandingRevocation.objects.pending_requests().count(), 2)
+        self.assertEqual(
+            [call.kwargs["user"] for call in mock_notify.call_args_list],
+            [manager, manager, user],
+        )
 
     def test_dont_notify_about_requests_that_are_reset_and_not_timed_out(
         self, mock_notify

@@ -362,24 +362,23 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
         actioned_timeout,
     ):
         title = _("Standing Request for %s reset") % contact.name
-        message = (
-            _(
-                "The standing request for %(contact_category)s "
-                "'%(contact_name)s' from %(user_name)s "
-                "has been reset as it did not appear in "
-                "game before the timeout period expired."
-            )
-            % {
-                "contact_category": contact.category,
-                "contact_name": contact.name,
-                "user_name": standing_request.user.username,
-            },
-        )
+        user = standing_request.user
+        message = _(
+            "The standing request for %(contact_category)s "
+            "'%(contact_name)s' from %(user_name)s "
+            "has been reset as it did not appear in "
+            "game before the timeout period expired."
+        ) % {
+            "contact_category": contact.category,
+            "contact_name": contact.name,
+            "user_name": user.username if user else _("unknown user"),
+        }
 
         # Notify standing manager
         notify(user=actioned_timeout, title=title, message=message)
         # Notify the user
-        notify(user=standing_request.user, title=title, message=message)
+        if user:
+            notify(user=user, title=title, message=message)
 
     def has_pending_request(self, contact_id: int) -> bool:
         """Checks if a request is pending for the given contact_id
