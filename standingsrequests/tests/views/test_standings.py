@@ -84,6 +84,17 @@ class TestStandingsView(NoSocketsTestCase):
         self.assertEqual(response.context["organization"], owner_alliance)
         self.assertTrue(response.context["show_mains"])
 
+    def test_should_show_message_when_no_contact_set(self):
+        # given
+        user = UserMainFactory(permissions__=["standingsrequests.request_standings"])
+        self.client.force_login(user)
+
+        # when
+        response = self.client.get(reverse("standingsrequests:standings"))
+
+        # then
+        self.assertContains(response, "Not yet initialized")
+
 
 class TestCharacterStandingsData(NoSocketsTestCase):
     @classmethod

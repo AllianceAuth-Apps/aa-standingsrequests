@@ -1,6 +1,6 @@
 """Command for creating standing requests for alts with standing in-game."""
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from standingsrequests.models import ContactSet
 
@@ -16,9 +16,12 @@ class Command(BaseCommand):
     help = "Create standing request for alts with standing in game"
 
     def _create_requests(self):
-        created_counter = (
-            ContactSet.objects.latest().generate_standing_requests_for_blue_alts()
-        )
+        try:
+            contact_set = ContactSet.objects.latest()
+        except ContactSet.DoesNotExist as ex:
+            raise CommandError("No contacts have been loaded yet.") from ex
+
+        created_counter = contact_set.generate_standing_requests_for_blue_alts()
         self.stdout.write(f"Created a total of {created_counter} standing requests.")
 
     def handle(self, *args, **options):

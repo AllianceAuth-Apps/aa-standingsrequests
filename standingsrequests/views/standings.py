@@ -26,10 +26,14 @@ def standings(request):
     try:
         contact_set = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
-        contact_set = None
+        return render(
+            request,
+            "standingsrequests/not_initialized.html",
+            add_common_context({"page_title": _("Standings")}),
+        )
 
     organization = app_config.standings_source_entity()
-    last_update = contact_set.date if contact_set else None
+    last_update = contact_set.date
     character_count = contact_set.contacts.filter(
         eve_entity__category=EveEntity.CATEGORY_CHARACTER
     ).count()
