@@ -21,9 +21,9 @@ logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 ICON_WITH_TEXT_HTML = '<i class="fas fa-{} fa-fw text-{}" title="{}"></i> {}'
 
 
-@cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.affect_standings")
+@cache_page(SR_PAGE_CACHE_SECONDS)
 def effective_requests_data(request):  # noqa: ARG001
     """Return all effective requests as JSON."""
     requests = (

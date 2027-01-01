@@ -7,6 +7,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import cache_page
+from django.views.decorators.vary import vary_on_cookie
 from eveuniverse.models import EveEntity
 
 from allianceauth.authentication.models import CharacterOwnership
@@ -62,9 +63,10 @@ def standings(request):
     )
 
 
-@cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.request_standings")
+@cache_page(SR_PAGE_CACHE_SECONDS)
+@vary_on_cookie
 def character_standings_data(request):
     """Return standings of characters as JSON."""
     try:
@@ -257,9 +259,10 @@ def download_pilot_standings(request):
     return response
 
 
-@cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.request_standings")
+@cache_page(SR_PAGE_CACHE_SECONDS)
+@vary_on_cookie
 def corporation_standings_data(request):
     """Return standings of corporations as JSON."""
     try:
@@ -366,9 +369,9 @@ def _identify_corporation_main(standings_requests, contact):
     return main_character_name, main_character_html, state_name
 
 
-@cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.request_standings")
+@cache_page(SR_PAGE_CACHE_SECONDS)
 def alliance_standings_data(request):  # noqa: ARG001
     """Return standings of alliances as JSON."""
     try:

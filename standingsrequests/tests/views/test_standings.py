@@ -1,6 +1,7 @@
 from http import HTTPStatus
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import RequestFactory
 from django.urls import reverse
 from eveuniverse.tests.testdata.factories_2 import EveEntityAllianceFactory
@@ -116,6 +117,9 @@ class TestCharacterStandingsData(NoSocketsTestCase):
 
         ContactCorporationFactory(contact_set=cs)  # should not appear in response
 
+    def setUp(self):
+        cache.clear()
+
     def test_should_return_contacts_and_identify_mains_when_user_has_permission(self):
         # given
         requestor = UserMainFactory(
@@ -128,10 +132,9 @@ class TestCharacterStandingsData(NoSocketsTestCase):
             reverse("standingsrequests:character_standings_data")
         )
         request.user = requestor
-        my_view_without_cache = standings.character_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.character_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -183,10 +186,9 @@ class TestCharacterStandingsData(NoSocketsTestCase):
             reverse("standingsrequests:character_standings_data")
         )
         request.user = requestor
-        my_view_without_cache = standings.character_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.character_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -266,6 +268,9 @@ class TestCorporationStandingsData(NoSocketsTestCase):
 
         ContactCharacterFactory(contact_set=cs)  # should not appear in response
 
+    def setUp(self):
+        cache.clear()
+
     def test_should_return_contacts_and_identify_mains_when_user_has_permission(self):
         # given
         requestor = UserMainFactory(
@@ -278,10 +283,9 @@ class TestCorporationStandingsData(NoSocketsTestCase):
             reverse("standingsrequests:corporation_standings_data")
         )
         request.user = requestor
-        my_view_without_cache = standings.corporation_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.corporation_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -330,10 +334,9 @@ class TestCorporationStandingsData(NoSocketsTestCase):
             reverse("standingsrequests:corporation_standings_data")
         )
         request.user = requestor
-        my_view_without_cache = standings.corporation_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.corporation_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -378,6 +381,9 @@ class TestAllianceStandingsData(NoSocketsTestCase):
         super().setUpClass()
         cls.factory = RequestFactory()
 
+    def setUp(self):
+        cache.clear()
+
     def test_normal(self):
         # given
         cs = ContactSetFactory()
@@ -389,10 +395,9 @@ class TestAllianceStandingsData(NoSocketsTestCase):
         )
         request = self.factory.get(reverse("standingsrequests:alliance_standings_data"))
         request.user = requestor
-        my_view_without_cache = standings.alliance_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.alliance_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -411,6 +416,9 @@ class TestEmptyData(NoSocketsTestCase):
         super().setUpClass()
         cls.factory = RequestFactory()
 
+    def setUp(self):
+        cache.clear()
+
     def test_should_return_empty_character_standing_data_when_no_contact_set(self):
         # given
         requestor = UserMainFactory(
@@ -422,10 +430,9 @@ class TestEmptyData(NoSocketsTestCase):
             reverse("standingsrequests:character_standings_data")
         )
         request.user = requestor
-        my_view_without_cache = standings.character_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.character_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -443,10 +450,9 @@ class TestEmptyData(NoSocketsTestCase):
             reverse("standingsrequests:corporation_standings_data")
         )
         request.user = requestor
-        my_view_without_cache = standings.corporation_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.corporation_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -462,12 +468,83 @@ class TestEmptyData(NoSocketsTestCase):
         )
         request = self.factory.get(reverse("standingsrequests:alliance_standings_data"))
         request.user = requestor
-        my_view_without_cache = standings.alliance_standings_data.__wrapped__
 
         # when
-        response = my_view_without_cache(request)
+        response = standings.alliance_standings_data(request)
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.OK)
         data = json_response_to_dict_2(response, "alliance_id")
         self.assertFalse(data)
+
+
+class TestStandingsDataCaching(NoSocketsTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_should_not_show_cached_mains_of_characters_without_permission(self):
+        # given
+        main = EveCharacterFactory()
+        contact = ContactCharacterFactory(
+            contact_set=ContactSetFactory(), contact_id=main.character_id
+        )
+        CharacterAffiliationFactory(is_eve_character=True, eve_character=main)
+        UserMainFactory(main_character__character=main)
+        url = reverse("standingsrequests:character_standings_data")
+        self._load_page_as_user_with_view_permission(url)
+        self.client.force_login(
+            UserMainFactory(permissions__=["standingsrequests.request_standings"])
+        )
+
+        # when
+        response = self.client.get(url)
+
+        # then
+        data = json_response_to_dict_2(response, "character_id")
+        self.assertEqual(data[contact.contact_id]["main_character_name"], "")
+        self.assertEqual(data[contact.contact_id]["state"], "")
+
+    def test_should_not_show_cached_mains_of_corporations_without_permission(self):
+        # given
+        contact = ContactCorporationFactory(contact_set=ContactSetFactory())
+        CorporationDetailsFactory(corporation=contact.eve_entity)
+        StandingRequestCorporationFactory(
+            contact_id=contact.contact_id, user=UserMainFactory()
+        )
+        url = reverse("standingsrequests:corporation_standings_data")
+        self._load_page_as_user_with_view_permission(url)
+        self.client.force_login(
+            UserMainFactory(permissions__=["standingsrequests.request_standings"])
+        )
+
+        # when
+        response = self.client.get(url)
+
+        # then
+        data = json_response_to_dict_2(response, "corporation_id")
+        self.assertEqual(data[contact.contact_id]["main_character_name"], "")
+        self.assertEqual(data[contact.contact_id]["state"], "")
+
+    def test_should_not_return_cached_alliances_without_permission(self):
+        # given
+        ContactAllianceFactory(contact_set=ContactSetFactory())
+        url = reverse("standingsrequests:alliance_standings_data")
+        self._load_page_as_user_with_view_permission(url)
+        self.client.force_login(UserMainFactory())
+
+        # when
+        response = self.client.get(url)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+
+    def _load_page_as_user_with_view_permission(self, url: str):
+        user = UserMainFactory(
+            permissions__=[
+                "standingsrequests.request_standings",
+                "standingsrequests.view",
+            ]
+        )
+        self.client.force_login(user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, HTTPStatus.OK)

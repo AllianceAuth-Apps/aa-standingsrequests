@@ -1,4 +1,5 @@
 import warnings
+from http import HTTPStatus
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -6,6 +7,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 from django.utils.timezone import now
 
+from app_utils.testdata_factories import UserMainFactory
 from app_utils.testing import NoSocketsTestCase, json_response_to_python
 
 from standingsrequests.tests.factories import UserMainApproverFactory
@@ -122,3 +124,17 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
             negative["effective_html"],
             '<i class="fas fa-times fa-fw text-danger" title="Standing not effective"></i> Clark Kent',
         )
+
+    def test_should_not_return_cached_requests_without_permission(self):
+        # given
+        url = reverse("standingsrequests:effective_requests_data")
+        self.client.force_login(UserMainApproverFactory())
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.client.force_login(UserMainFactory())
+
+        # when
+        response = self.client.get(url)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
