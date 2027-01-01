@@ -2,7 +2,7 @@
 
 from django.contrib.auth.decorators import login_required, permission_required
 from django.http import JsonResponse
-from django.utils.html import format_html
+from django.utils.html import escape, format_html
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import cache_page
 
@@ -37,7 +37,7 @@ def effective_requests_data(request):  # noqa: ARG001
             "display": req["request_date"].strftime(DATETIME_FORMAT_PY),
             "sort": req["request_date"].isoformat(),
         }
-        req["labels_str"] = ", ".join(req["labels"])
+        req["labels_str"] = escape(", ".join(req["labels"]))
         req["scopes_state_html"] = format_html(
             ICON_WITH_TEXT_HTML,
             *(
@@ -56,6 +56,14 @@ def effective_requests_data(request):  # noqa: ARG001
             ),
             req["action_by"],
         )
+        for key in (
+            "corporation_name",
+            "alliance_name",
+            "main_character_name",
+            "state",
+            "action_by",
+        ):
+            req[key] = escape(req[key])
         # remove columns that are not needed to reduce data volume
         del req["request_date"]
         del req["reason"]

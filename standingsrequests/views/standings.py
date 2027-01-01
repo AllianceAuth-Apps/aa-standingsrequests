@@ -5,6 +5,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import QuerySet
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import cache_page
 from django.views.decorators.vary import vary_on_cookie
@@ -114,17 +115,17 @@ def character_standings_data(request):
                     "display": character_name_html,
                     "sort": contact.eve_entity.name,
                 },
-                "corporation_name": corporation_name,
-                "alliance_name": alliance_name,
-                "faction_name": faction_name,
+                "corporation_name": escape(corporation_name),
+                "alliance_name": escape(alliance_name),
+                "faction_name": escape(faction_name),
                 "standing": contact.standing if contact.standing else "",
-                "labels_str": ", ".join(labels),
-                "main_character_name": main_character_name,
+                "labels_str": escape(", ".join(labels)),
+                "main_character_name": escape(main_character_name),
                 "main_character_html": {
                     "display": main_character_html,
                     "sort": main_character_name,
                 },
-                "state": state,
+                "state": escape(state),
             }
         )
     return JsonResponse({"data": characters_data})
@@ -307,21 +308,21 @@ def corporation_standings_data(request):
         )
         corporations_data.append(
             {
-                "alliance_name": alliance_name,
+                "alliance_name": escape(alliance_name),
                 "corporation_html": {
                     "display": corporation_html,
                     "sort": contact.eve_entity.name,
                 },
                 "corporation_id": contact.eve_entity_id,
-                "faction_name": faction_name,
-                "labels_str": labels_str,
-                "main_character_name": main_character_name,
+                "faction_name": escape(faction_name),
+                "labels_str": escape(labels_str),
+                "main_character_name": escape(main_character_name),
                 "main_character_html": {
                     "display": main_character_html,
                     "sort": main_character_name,
                 },
                 "standing": contact.standing,
-                "state": state_name,
+                "state": escape(state_name),
             }
         )
     return JsonResponse({"data": corporations_data})
@@ -397,7 +398,7 @@ def alliance_standings_data(request):  # noqa: ARG001
                     "sort": contact.eve_entity.name,
                 },
                 "standing": contact.standing,
-                "labels_str": ", ".join(contact.labels_sorted),
+                "labels_str": escape(", ".join(contact.labels_sorted)),
             }
         )
     return JsonResponse({"data": alliances_data})
