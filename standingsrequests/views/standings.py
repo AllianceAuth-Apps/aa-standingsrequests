@@ -3,7 +3,7 @@
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import QuerySet
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
@@ -11,21 +11,12 @@ from django.views.decorators.cache import cache_page
 from django.views.decorators.vary import vary_on_cookie
 from eveuniverse.models import EveEntity
 
-from allianceauth.authentication.models import CharacterOwnership
-from allianceauth.eveonline.models import EveCharacter
-from allianceauth.services.hooks import get_extension_logger
-from app_utils.logging import LoggerAddTag
-
-from standingsrequests import __title__
 from standingsrequests.app_settings import SR_PAGE_CACHE_SECONDS
-from standingsrequests.core import app_config, scopes
+from standingsrequests.core import app_config
 from standingsrequests.core.contact_types import ContactTypeId
-from standingsrequests.core.writers import UnicodeWriter
 from standingsrequests.models import Contact, ContactSet, StandingRequest
 
 from ._common import DEFAULT_ICON_SIZE, add_common_context, label_with_icon
-
-logger = LoggerAddTag(get_extension_logger(__name__), __title__)
 
 
 @login_required
@@ -168,96 +159,6 @@ def _identify_character_assoc(contact):
         alliance_name = assoc.alliance.name if assoc.alliance else ""
         faction_name = assoc.faction.name if assoc.faction else ""
     return corporation_name, alliance_name, faction_name
-
-
-@login_required
-@permission_required("standingsrequests.download")
-def download_pilot_standings(request):
-    """Return standings as CSV file."""
-    logger.info("download_pilot_standings called by %s", request.user)
-    response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = 'attachment; filename="standings.csv"'
-    writer = UnicodeWriter(response)
-    try:
-        contacts = ContactSet.objects.latest()
-    except ContactSet.DoesNotExist:
-        contacts = ContactSet()
-    writer.writerow(
-        [
-            "character_id",
-            "character_name",
-            "corporation_id",
-            "corporation_name",
-            "corporation_ticker",
-            "alliance_id",
-            "alliance_name",
-            "has_scopes",
-            "state",
-            "main_character_name",
-            "main_character_ticker",
-            "standing",
-            "labels",
-        ]
-    )
-
-    # lets request make sure all info is there in bulk
-    character_contacts: QuerySet[Contact] = contacts.contacts.select_related(
-        "eve_entity"
-    ).order_by("eve_entity__name")
-    EveEntity.objects.bulk_resolve_names([p.contact_id for p in character_contacts])
-
-    for pilot_standing in character_contacts:
-        try:
-            character = EveCharacter.objects.get(character_id=pilot_standing.contact_id)
-        except EveCharacter.DoesNotExist:
-            character = None
-
-        main = None
-        state = None
-        try:
-            ownership = CharacterOwnership.objects.select_related(
-                "user",
-                "user__profile__state",
-                "user__profile__main_character",
-            ).get(character=character)
-        except CharacterOwnership.DoesNotExist:
-            main_character_name = ""
-            main = None
-            user = None
-        else:
-            user = ownership.user
-            state = ownership.user.profile.state.name
-            main = ownership.user.profile.main_character
-            if main is None:
-                main_character_name = ""
-            else:
-                main_character_name = main.character_name
-
-        has_scopes = (
-            scopes.user_can_request_standing_for_character(
-                user=user, character=character, quick_check=True
-            )
-            if user
-            else False
-        )
-
-        pilot = [
-            pilot_standing.eve_entity.id,
-            pilot_standing.eve_entity.name,
-            character.corporation_id if character else "",
-            character.corporation_name if character else "",
-            character.corporation_ticker if character else "",
-            character.alliance_id if character else "",
-            character.alliance_name if character else "",
-            has_scopes,
-            state,
-            main_character_name,
-            main.corporation_ticker if main else "",
-            pilot_standing.standing,
-            ", ".join([label.name for label in pilot_standing.labels.all()]),
-        ]
-        writer.writerow([str(v) if v is not None else "" for v in pilot])
-    return response
 
 
 @login_required

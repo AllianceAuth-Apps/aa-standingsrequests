@@ -88,11 +88,6 @@ urlpatterns = [
         name="character_standings_data",
     ),
     path(
-        "standings/characters/download",
-        standings.download_pilot_standings,
-        name="download_pilots",
-    ),
-    path(
         "standings/corporations/data",
         standings.corporation_standings_data,
         name="corporation_standings_data",
