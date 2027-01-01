@@ -3,7 +3,6 @@
 from django.urls import path
 
 from standingsrequests.views import (
-    admin,
     create_requests,
     effective_requests,
     manage_requests,
@@ -15,12 +14,6 @@ app_name = "standingsrequests"
 urlpatterns = [
     # index
     path("", create_requests.index_view, name="index"),
-    # admin
-    path(
-        "admin_changeset_update_now/",
-        admin.admin_changeset_update_now,
-        name="admin_changeset_update_now",
-    ),
     # create_requests
     path("create_requests", create_requests.create_requests, name="create_requests"),
     path(
