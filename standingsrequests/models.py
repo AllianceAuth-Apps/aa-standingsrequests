@@ -573,6 +573,7 @@ class StandingRequest(AbstractStandingsRequest):
         doesn't already have a pending revocation request.
         """
         reason = kwargs.pop("reason", None)
+        revocation_user = kwargs.pop("revocation_user", self.user)
         if self.action_by is not None or self.is_effective:
             # Check if theres not already a revocation pending
             if not StandingRevocation.objects.has_pending_request(self.contact_id):
@@ -584,7 +585,7 @@ class StandingRequest(AbstractStandingsRequest):
                 StandingRevocation.objects.add_revocation(
                     contact_id=self.contact_id,
                     contact_type=self.contact_id_2_type(self.contact_type_id),
-                    user=self.user,
+                    user=revocation_user,
                     reason=reason,
                 )
             else:

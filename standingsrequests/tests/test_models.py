@@ -402,6 +402,28 @@ class TestStandingRequest_Delete(NoSocketsTestCase):
         obj = StandingRevocation.objects.get(contact_id=sr.contact_id)
         self.assertEqual(obj.reason, AbstractStandingsRequest.Reason.REVOKED_IN_GAME)
 
+    def test_should_add_revocation_with_user_of_request(self):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+
+        # when
+        sr.delete()
+
+        # then
+        obj = StandingRevocation.objects.get(contact_id=sr.contact_id)
+        self.assertEqual(obj.user, sr.user)
+
+    def test_should_add_revocation_without_user_when_requested(self):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+
+        # when
+        sr.delete(revocation_user=None)
+
+        # then
+        obj = StandingRevocation.objects.get(contact_id=sr.contact_id)
+        self.assertIsNone(obj.user)
+
     def test_should_delete_and_add_revocation_when_pending(self):
         # given
         sr = StandingRequestCharacterFactory(pending=True)

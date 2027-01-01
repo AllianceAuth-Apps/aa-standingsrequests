@@ -25,15 +25,26 @@ class StandingsRequestService(ServicesHook):
         self.access_perm = StandingRequest.REQUEST_PERMISSION_NAME
 
     def delete_user(self, user, notify_user=False):  # noqa: ARG002
-        """Delete all standing requests of a user."""
-        logger.debug("Deleting user %s standings", user)
-        StandingRequest.objects.filter(user=user).delete()
+        """Delete all standing requests of a user.
+
+        Revocations are created without user, because Auth also calls this
+        while the user is being deleted.
+        """
+        self._delete_requests(user, revocation_user=None)
 
     def validate_user(self, user):
         """Delete the standing requests of a user who lost access."""
         logger.debug("Validating user %s standings", user)
         if not self.service_active_for_user(user):
-            self.delete_user(user)
+            self._delete_requests(user, revocation_user=user)
+
+    def _delete_requests(self, user, revocation_user):
+        logger.debug("Deleting user %s standings", user)
+        for standing_request in StandingRequest.objects.filter(user=user):
+            standing_request.delete(
+                reason=StandingRevocation.Reason.LOST_PERMISSION,
+                revocation_user=revocation_user,
+            )
 
     def service_active_for_user(self, user):
         """Report whether a user has access to the service."""
