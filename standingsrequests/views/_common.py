@@ -170,8 +170,12 @@ class OrganizationInfo:
             )
             alliance_id = character.alliance_id
             alliance_name = character.alliance_name if character.alliance_name else ""
-            has_scopes = scopes.user_can_request_standing_for_character(
-                user=req.user, character=character, quick_check=quick_check
+            # characters unknown to Auth have no owner and therefore no tokens
+            has_scopes = (
+                req.contact_id in eve_characters
+                and scopes.user_can_request_standing_for_character(
+                    user=req.user, character=character, quick_check=quick_check
+                )
             )
             return cls(
                 contact_name,
