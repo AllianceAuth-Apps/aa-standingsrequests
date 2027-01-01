@@ -80,7 +80,9 @@ def manage_requests_write(request: HttpRequest, contact_id):
     logger.debug("manage_requests_write called by %s", request.user)
     if request.method == "PUT":
         actioned = 0
-        for r in StandingRequest.objects.filter(contact_id=contact_id):
+        for r in StandingRequest.objects.pending_requests().filter(
+            contact_id=contact_id
+        ):
             r.mark_actioned(request.user)
             RequestLogEntry.objects.create_from_standing_request(
                 r, RequestLogEntry.Action.CONFIRMED, request.user
@@ -91,7 +93,9 @@ def manage_requests_write(request: HttpRequest, contact_id):
         return HttpResponseNotFound()
 
     if request.method == "DELETE":
-        standing_request = get_object_or_404(StandingRequest, contact_id=contact_id)
+        standing_request = get_object_or_404(
+            StandingRequest.objects.pending_requests(), contact_id=contact_id
+        )
         RequestLogEntry.objects.create_from_standing_request(
             standing_request, RequestLogEntry.Action.REJECTED, request.user
         )
@@ -124,8 +128,8 @@ def manage_revocations_write(request: HttpRequest, contact_id):
     )
     if request.method == "PUT":
         actioned = 0
-        for r in StandingRevocation.objects.filter(
-            contact_id=contact_id, action_date__isnull=True
+        for r in StandingRevocation.objects.pending_requests().filter(
+            contact_id=contact_id
         ):
             r.mark_actioned(request.user)
             RequestLogEntry.objects.create_from_standing_request(
@@ -139,7 +143,7 @@ def manage_revocations_write(request: HttpRequest, contact_id):
         return HttpResponseNotFound()
 
     if request.method == "DELETE":
-        standing_revocations_qs = StandingRevocation.objects.filter(
+        standing_revocations_qs = StandingRevocation.objects.pending_requests().filter(
             contact_id=contact_id
         )
         standing_revocation = standing_revocations_qs.first()

@@ -1,6 +1,8 @@
+import datetime as dt
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
+from django.forms.models import model_to_dict
 from django.http import Http404
 from django.test import RequestFactory
 from django.urls import reverse
@@ -19,6 +21,7 @@ from standingsrequests.models import (
     StandingRevocation,
 )
 from standingsrequests.tests.factories import (
+    ContactSetFactory,
     StandingRequestCharacterFactory,
     StandingRevocationCharacterFactory,
     StandingRevocationCorporationFactory,
@@ -660,6 +663,257 @@ class TestManageRevocationsWriteWithoutUser(NoSocketsTestCase):
             [obj["contact_id"] for obj in response.context["revocations"]],
             [character.character_id],
         )
+
+
+@patch("standingsrequests.managers.create_eve_entities", MagicMock())
+@patch(MODULE_PATH + ".SR_NOTIFICATIONS_ENABLED", True)
+@patch(MODULE_PATH + ".notify")
+class TestManageWriteChangesPendingOnly(NoSocketsTestCase):
+    def setUp(self):
+        self.approver = UserMainApproverFactory()
+        self.client.force_login(self.approver)
+
+    def _confirm(self, view_name: str, contact_id: int):
+        return self.client.put(
+            reverse(f"standingsrequests:{view_name}", args=[contact_id])
+        )
+
+    def _reject(self, view_name: str, contact_id: int):
+        return self.client.delete(
+            reverse(f"standingsrequests:{view_name}", args=[contact_id])
+        )
+
+    def _assert_not_found_and_unchanged(self, response, sr, mock_notify: MagicMock):
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        current = type(sr).objects.get(pk=sr.pk)
+        self.assertEqual(model_to_dict(current), model_to_dict(sr))
+        other_model = StandingRevocation if sr.is_standing_request else StandingRequest
+        self.assertFalse(other_model.objects.exists())
+        self.assertFalse(RequestLogEntry.objects.exists())
+        self.assertFalse(mock_notify.called)
+
+    def _assert_logged_once(self, action: RequestLogEntry.Action):
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, action)
+        self.assertEqual(entry.action_by.user, self.approver)
+
+    def test_should_not_confirm_confirmed_request(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRequestCharacterFactory(
+            action_by=UserMainApproverFactory(), action_date=now()
+        )
+
+        # when
+        response = self._confirm("manage_requests_write", sr.contact_id)
+
+        # then
+        self._assert_not_found_and_unchanged(response, sr, mock_notify)
+
+    def test_should_not_reject_confirmed_request(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRequestCharacterFactory(
+            action_by=UserMainApproverFactory(), action_date=now()
+        )
+        EveEntityCharacterFactory(id=sr.contact_id)
+
+        # when
+        response = self._reject("manage_requests_write", sr.contact_id)
+
+        # then
+        self._assert_not_found_and_unchanged(response, sr, mock_notify)
+
+    def test_should_not_confirm_effective_request(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+
+        # when
+        response = self._confirm("manage_requests_write", sr.contact_id)
+
+        # then
+        self._assert_not_found_and_unchanged(response, sr, mock_notify)
+
+    def test_should_not_reject_effective_request(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+        EveEntityCharacterFactory(id=sr.contact_id)
+
+        # when
+        response = self._reject("manage_requests_write", sr.contact_id)
+
+        # then
+        self._assert_not_found_and_unchanged(response, sr, mock_notify)
+
+    def test_should_not_reject_confirmed_revocation(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRevocationCharacterFactory(
+            action_by=UserMainApproverFactory(), action_date=now()
+        )
+        EveEntityCharacterFactory(id=sr.contact_id)
+
+        # when
+        response = self._reject("manage_revocations_write", sr.contact_id)
+
+        # then
+        self._assert_not_found_and_unchanged(response, sr, mock_notify)
+
+    def test_should_not_reject_effective_revocation(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRevocationCharacterFactory(effective=True)
+        EveEntityCharacterFactory(id=sr.contact_id)
+
+        # when
+        response = self._reject("manage_revocations_write", sr.contact_id)
+
+        # then
+        self._assert_not_found_and_unchanged(response, sr, mock_notify)
+
+    def test_should_return_404_when_confirming_missing_request(
+        self, mock_notify: MagicMock
+    ):
+        # when
+        response = self._confirm("manage_requests_write", 666)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        self.assertFalse(RequestLogEntry.objects.exists())
+        self.assertFalse(mock_notify.called)
+
+    def test_should_return_404_when_rejecting_missing_request(
+        self, mock_notify: MagicMock
+    ):
+        # when
+        response = self._reject("manage_requests_write", 666)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        self.assertFalse(RequestLogEntry.objects.exists())
+        self.assertFalse(mock_notify.called)
+
+    def test_should_return_404_when_rejecting_missing_revocation(
+        self, mock_notify: MagicMock
+    ):
+        # when
+        response = self._reject("manage_revocations_write", 666)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        self.assertFalse(RequestLogEntry.objects.exists())
+        self.assertFalse(mock_notify.called)
+
+    def test_should_confirm_request_after_timeout(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRequestCharacterFactory(
+            action_by=UserMainApproverFactory(),
+            action_date=now() - dt.timedelta(days=7),
+        )
+        ContactSetFactory(date=now())
+        sr.check_actioned_timeout()  # resets the request
+
+        # when
+        response = self._confirm("manage_requests_write", sr.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        sr.refresh_from_db()
+        self.assertEqual(sr.action_by, self.approver)
+        self.assertTrue(sr.action_date)
+        self._assert_logged_once(RequestLogEntry.Action.CONFIRMED)
+
+    def test_should_reject_request_after_timeout(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRequestCharacterFactory(
+            action_by=UserMainApproverFactory(),
+            action_date=now() - dt.timedelta(days=7),
+        )
+        ContactSetFactory(date=now())
+        sr.check_actioned_timeout()  # resets the request
+        EveEntityCharacterFactory(id=sr.contact_id)
+
+        # when
+        response = self._reject("manage_requests_write", sr.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+        self._assert_logged_once(RequestLogEntry.Action.REJECTED)
+        self.assertEqual(mock_notify.call_args.kwargs["user"], sr.user)
+
+    def test_should_confirm_revocation_after_timeout(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRevocationCharacterFactory(
+            action_by=UserMainApproverFactory(),
+            action_date=now() - dt.timedelta(days=7),
+        )
+        ContactSetFactory(date=now())
+        sr.check_actioned_timeout()  # resets the revocation
+
+        # when
+        response = self._confirm("manage_revocations_write", sr.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        sr.refresh_from_db()
+        self.assertEqual(sr.action_by, self.approver)
+        self.assertTrue(sr.action_date)
+        self._assert_logged_once(RequestLogEntry.Action.CONFIRMED)
+
+    def test_should_reject_revocation_after_timeout(self, mock_notify: MagicMock):
+        # given
+        sr = StandingRevocationCharacterFactory(
+            action_by=UserMainApproverFactory(),
+            action_date=now() - dt.timedelta(days=7),
+        )
+        ContactSetFactory(date=now())
+        sr.check_actioned_timeout()  # resets the revocation
+        EveEntityCharacterFactory(id=sr.contact_id)
+
+        # when
+        response = self._reject("manage_revocations_write", sr.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+        self._assert_logged_once(RequestLogEntry.Action.REJECTED)
+        self.assertEqual(mock_notify.call_args.kwargs["user"], sr.user)
+
+    def test_should_confirm_pending_revocation_only(self, mock_notify: MagicMock):
+        # given
+        confirmed = StandingRevocationCharacterFactory(
+            action_by=UserMainApproverFactory(), action_date=now()
+        )
+        pending = StandingRevocationCharacterFactory(contact_id=confirmed.contact_id)
+
+        # when
+        response = self._confirm("manage_revocations_write", pending.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        current = StandingRevocation.objects.get(pk=confirmed.pk)
+        self.assertEqual(model_to_dict(current), model_to_dict(confirmed))
+        pending.refresh_from_db()
+        self.assertEqual(pending.action_by, self.approver)
+        self._assert_logged_once(RequestLogEntry.Action.CONFIRMED)
+
+    def test_should_reject_pending_revocation_only(self, mock_notify: MagicMock):
+        # given
+        confirmed = StandingRevocationCharacterFactory(
+            action_by=UserMainApproverFactory(), action_date=now()
+        )
+        pending = StandingRevocationCharacterFactory(contact_id=confirmed.contact_id)
+        EveEntityCharacterFactory(id=pending.contact_id)
+
+        # when
+        response = self._reject("manage_revocations_write", pending.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        current = StandingRevocation.objects.get(pk=confirmed.pk)
+        self.assertEqual(model_to_dict(current), model_to_dict(confirmed))
+        self.assertFalse(StandingRevocation.objects.filter(pk=pending.pk).exists())
+        self._assert_logged_once(RequestLogEntry.Action.REJECTED)
+        self.assertEqual(mock_notify.call_args.kwargs["user"], pending.user)
 
 
 @patch(MODULE_PATH + ".app_config.standings_source_entity")
