@@ -586,9 +586,10 @@ class StandingRevocationManager(AbstractStandingsRequestManager):
             contact_type,
         )
         contact_type_id = AbstractStandingsRequest.contact_type_2_id(contact_type)
-        if self.has_pending_request(contact_id):
+        # also covers actioned revocations, which wait for the change in game
+        if self.filter(contact_id=contact_id, is_effective=False).exists():
             logger.debug(
-                "Cannot add revocation for contact %d %s, pending revocation exists",
+                "Cannot add revocation for contact %d %s, open revocation exists",
                 contact_id,
                 contact_type_id,
             )

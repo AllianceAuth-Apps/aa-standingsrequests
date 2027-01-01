@@ -453,6 +453,20 @@ class TestStandingRequest_Delete(NoSocketsTestCase):
             StandingRevocation.objects.filter(contact_id=rq.contact_id).count(), 1
         )
 
+    def test_should_delete_and_not_add_revocation_when_revocation_is_actioned(self):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+        revocation = StandingRevocationCharacterFactory(
+            contact_id=sr.contact_id, action_date=now()
+        )
+
+        # when
+        sr.delete()
+
+        # then
+        self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
+        self.assertEqual(StandingRevocation.objects.get(), revocation)
+
 
 @patch(APP_CONFIG_PATH + ".STR_ALLIANCE_IDS", [STANDINGS_ALLIANCE_ID])
 @patch(APP_CONFIG_PATH + ".SR_OPERATION_MODE", "alliance")
@@ -562,6 +576,24 @@ class TestStandingRequest_Remove_Corporation(NoSocketsTestCase):
         # then
         self.assertFalse(got)
         self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+    def test_should_not_add_second_revocation_when_corporation_revocation_is_actioned(
+        self,
+    ):
+        # given
+        contact = ContactCorporationFactory(standing=5)
+        sr = StandingRequestCorporationFactory(
+            contact_id=contact.contact_id, effective=True
+        )
+        revocation = StandingRevocationCorporationFactory(
+            contact_id=contact.contact_id, action_date=now()
+        )
+
+        # when
+        sr.remove()
+
+        # then
+        self.assertEqual(StandingRevocation.objects.get(), revocation)
 
     def test_should_not_remove_corporation_request_with_revocation_when_satisfied(
         self,

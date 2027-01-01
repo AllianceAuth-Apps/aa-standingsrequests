@@ -380,6 +380,33 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
         self.assertIsNone(sr.effective_date)
         self.assertEqual(mock_notify.call_count, 0)
 
+    def test_should_notify_user_once_when_revocation_becomes_effective(
+        self, mock_notify
+    ):
+        # given
+        contact = ContactCharacterFactory(standing=0)
+        sr = StandingRequestCharacterFactory(
+            contact_id=contact.contact_id, effective=True
+        )
+        StandingRevocationCharacterFactory(
+            contact_id=contact.contact_id,
+            user=sr.user,
+            action_by=UserMainApproverFactory(),
+            action_date=now(),
+        )
+
+        # when
+        with patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True):
+            StandingRequest.objects.process_requests()
+            StandingRevocation.objects.process_requests()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+        self.assertEqual(
+            [call.kwargs["user"] for call in mock_notify.call_args_list], [sr.user]
+        )
+
     def test_raise_exception_when_called_from_abstract_class(self, mock_notify):
         with self.assertRaises(TypeError):
             AbstractStandingsRequest.objects.process_requests()
@@ -457,6 +484,42 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         self.assertEqual(
             my_revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
         )
+
+    def test_should_not_add_second_revocation_when_no_permission(self):
+        for state in ["pending", "actioned"]:
+            with self.subTest(state=state):
+                # given
+                sr = StandingRequestCharacterFactory(user=UserFactory(), effective=True)
+                revocation = StandingRevocationCharacterFactory(
+                    contact_id=sr.contact_id,
+                    action_date=now() if state == "actioned" else None,
+                )
+
+                # when
+                StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertEqual(
+                    StandingRevocation.objects.get(contact_id=sr.contact_id),
+                    revocation,
+                )
+
+    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing")
+    def test_should_not_add_second_revocation_when_corporation_is_missing_token(
+        self, mock_can_request_corporation_standing
+    ):
+        # given
+        mock_can_request_corporation_standing.return_value = False
+        sr = StandingRequestCorporationFactory(effective=True)
+        revocation = StandingRevocationCorporationFactory(
+            contact_id=sr.contact_id, action_date=now()
+        )
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(StandingRevocation.objects.get(), revocation)
 
     @patch(MANAGERS_PATH + ".user_can_request_corporation_standing")
     def test_keep_corp_standing_request_when_all_token_recorded(
@@ -772,3 +835,42 @@ class TestStandingsRevocationManager_AddRevocation(NoSocketsTestCase):
 
         # then
         self.assertIsNone(got)
+
+    def test_should_return_none_when_revocation_is_actioned(self):
+        # given
+        revocation = StandingRevocationCharacterFactory(action_date=now())
+
+        # when
+        got = StandingRevocation.objects.add_revocation(
+            revocation.contact_id, StandingRevocation.ContactType.CHARACTER
+        )
+
+        # then
+        self.assertIsNone(got)
+        self.assertEqual(StandingRevocation.objects.get(), revocation)
+
+    def test_should_add_revocation_when_existing_one_is_effective(self):
+        # given
+        revocation = StandingRevocationCharacterFactory(effective=True)
+
+        # when
+        got = StandingRevocation.objects.add_revocation(
+            revocation.contact_id, StandingRevocation.ContactType.CHARACTER
+        )
+
+        # then
+        self.assertTrue(got.is_pending)
+        self.assertEqual(got.contact_id, revocation.contact_id)
+
+    def test_should_add_revocation_when_other_contact_has_one(self):
+        # given
+        StandingRevocationCharacterFactory(contact_id=90_000_001)
+        StandingRevocationCharacterFactory(contact_id=90_000_002, action_date=now())
+
+        # when
+        got = StandingRevocation.objects.add_revocation(
+            90_000_003, StandingRevocation.ContactType.CHARACTER
+        )
+
+        # then
+        self.assertEqual(got.contact_id, 90_000_003)
