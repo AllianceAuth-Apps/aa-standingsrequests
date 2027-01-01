@@ -36,7 +36,7 @@
 
             <div role="tabpanel" class="tab-pane show active" id="tab-requests">
                 <div
-                    hx-get="{% url 'manage_requests_list' %}"
+                    hx-get="{% url 'standingsrequests:manage_requests_list' %}"
                     hx-trigger="load">
                     {% include "standingsrequests/partials/spinner.html" %}
                 </div>
@@ -49,7 +49,7 @@
 
             <div role="tabpanel" class="tab-pane" id="tab-revocations">
                 <div
-                    hx-get="{% url 'manage_revocations_list' %}"
+                    hx-get="{% url 'standingsrequests:manage_revocations_list' %}"
                     hx-trigger="load">
                     {% include "standingsrequests/partials/spinner.html" %}
                 </div>

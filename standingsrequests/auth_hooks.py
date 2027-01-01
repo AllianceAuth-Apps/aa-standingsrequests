@@ -12,7 +12,6 @@ from allianceauth.services.hooks import MenuItemHook, ServicesHook, UrlHook
 
 from standingsrequests import __title__, urls
 from standingsrequests.models import StandingRequest, StandingRevocation
-from standingsrequests.urls import urlpatterns
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +23,6 @@ class StandingsRequestService(ServicesHook):
         """Initialize the service."""
         ServicesHook.__init__(self)
         self.name = "standingsrequests"
-        self.urlpatterns = urlpatterns
         self.access_perm = StandingRequest.REQUEST_PERMISSION_NAME
 
     def delete_user(self, user, notify_user=False):  # noqa: ARG002

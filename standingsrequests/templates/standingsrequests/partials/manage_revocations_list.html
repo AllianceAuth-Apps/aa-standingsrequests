@@ -40,13 +40,13 @@
                     <td>
                         <div class="d-flex gap-2">
                             <button class="btn btn-success text-nowrap"
-                                    hx-put="{% url 'manage_revocations_write' contact.contact_id %}"
+                                    hx-put="{% url 'standingsrequests:manage_revocations_write' contact.contact_id %}"
                                     title="{% translate 'Confirm the standing was REMOVED in game' %}">
                                 <i class="fa-solid fa-check" aria-hidden="true"></i>&nbsp;{% translate "Confirm" %}
                             </button>
                             <button class="btn btn-danger text-nowrap"
                                     hx-confirm="{% translate 'Are you sure?' %}"
-                                    hx-delete="{% url 'manage_revocations_write' contact.contact_id %}"
+                                    hx-delete="{% url 'standingsrequests:manage_revocations_write' contact.contact_id %}"
                                     title="{% translate 'Reject this revocation request' %}">
                                 <i class="fa-solid fa-ban" aria-hidden="true"></i>&nbsp;{% translate "Reject" %}
                             </button>
