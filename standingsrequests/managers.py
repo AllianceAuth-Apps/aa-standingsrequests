@@ -87,7 +87,7 @@ class EsiContactsContainer:
         if app_config.operation_mode() is OperationMode.ALLIANCE:
             if not owner_character.alliance_id:
                 raise RuntimeError(
-                    "{owner_character}: owner character is not a member of an alliance"
+                    f"{owner_character}: owner character is not a member of an alliance"
                 )
 
             labels = esi.client.Contacts.GetAlliancesAllianceIdContactsLabels(

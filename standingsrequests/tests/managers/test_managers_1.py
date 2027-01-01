@@ -181,6 +181,37 @@ class TestContactSetManager_CreateNewFromApi(TestCaseWithClearCache):
         self.assertEqual(contact.standing, standing)
         self.assertCountEqual(contact.labels.all(), [label])
 
+    def test_should_name_owner_character_when_it_has_no_alliance(self):
+        # given
+        owner_character = EveCharacterFactory(corporation__create_alliance=False)
+        UserMainFactory(
+            main_character__character=owner_character,
+            main_character__scopes=["esi-alliances.read_contacts.v1"],
+        )
+        existing_contact_set = ContactSetFactory()
+
+        # when
+        with (
+            patch(APP_CONFIG_PATH + ".SR_OPERATION_MODE", "alliance"),
+            patch(
+                APP_CONFIG_PATH + ".STANDINGS_API_CHARID", owner_character.character_id
+            ),
+            patch("esi.openapi_clients.EsiOperation.result") as mock_result,
+            patch("esi.openapi_clients.EsiOperation.results") as mock_results,
+            self.assertRaises(RuntimeError) as cm,
+        ):
+            ContactSet.objects.create_new_from_api()
+
+        # then
+        self.assertEqual(
+            str(cm.exception),
+            f"{owner_character.character_name}: "
+            "owner character is not a member of an alliance",
+        )
+        self.assertEqual(ContactSet.objects.get(), existing_contact_set)
+        self.assertFalse(mock_result.called)
+        self.assertFalse(mock_results.called)
+
 
 class TestAbstractStandingsRequestManager_PendingRequests(NoSocketsTestCase):
     def test_should_return_zero_when_no_requests(self):
