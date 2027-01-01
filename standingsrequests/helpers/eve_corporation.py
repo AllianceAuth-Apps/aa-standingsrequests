@@ -6,7 +6,11 @@ from typing import Optional
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from esi.exceptions import HTTPError
+from esi.exceptions import (
+    ESIBucketLimitException,
+    ESIErrorLimitException,
+    HTTPError,
+)
 from eveuniverse.models import EveEntity
 
 from allianceauth.eveonline.evelinks import eveimageserver
@@ -190,8 +194,9 @@ class EveCorporationHelper:
         if not corporation_ids_unique:
             return []
 
-        # make sure client is loaded before starting threads
-        esi.client.Status.GetStatus().result(use_etag=False)
+        # Accessing the property builds the client. This must happen before
+        # starting the threads, or each thread would build its own.
+        _ = esi.client
         logger.info(
             "Starting to fetch the %d corporations from ESI with up to %d workers",
             len(corporation_ids_unique),
@@ -207,8 +212,17 @@ class EveCorporationHelper:
         logger.info(
             "Completed fetching %d corporations from ESI", len(corporation_ids_unique)
         )
-        results_raw = (f.result() for f in futures)
-        results = [obj for obj in results_raw if obj is not None]
+        results = []
+        for future in futures:
+            try:
+                corporation = future.result()
+            except (ESIBucketLimitException, ESIErrorLimitException) as ex:
+                logger.warning("Could not fetch corporation from ESI: %s", ex)
+                continue
+
+            if corporation is not None:
+                results.append(corporation)
+
         return results
 
 

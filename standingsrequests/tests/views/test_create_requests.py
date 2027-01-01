@@ -3,9 +3,11 @@ from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.cache import cache
 from django.http import Http404
 from django.test import RequestFactory
 from django.urls import reverse
+from esi.exceptions import ESIErrorLimitException, HTTPServerError
 from eveuniverse.tests.testdata.factories_2 import (
     EveEntityAllianceFactory,
     EveEntityCharacterFactory,
@@ -18,6 +20,7 @@ from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
 from standingsrequests.models import StandingRequest
 from standingsrequests.tests.factories import (
+    ContactSetFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
@@ -25,6 +28,7 @@ from standingsrequests.tests.factories import (
     UserMainApproverFactory,
     UserMainRequestorFactory,
 )
+from standingsrequests.tests.utils import TestCaseWithClearCache
 from standingsrequests.views import create_requests
 
 APP_CONFIG_PATH = "standingsrequests.core.app_config"
@@ -651,3 +655,38 @@ class TestCorporationsEnabledSetting(NoSocketsTestCase):
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertNotContains(response, 'id="corporations"')
         self.assertNotContains(response, 'data-bs-target="#corporations"')
+
+
+class TestRequestCorporationsWhenEsiIsDown(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+        ContactSetFactory()
+        self.client.force_login(UserMainRequestorFactory())
+
+    def test_should_open_page_when_error_limit_is_reached(self):
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=ESIErrorLimitException(reset=10),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:request_corporations")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.context["corps"], [])
+
+    def test_should_open_page_when_esi_returns_server_error(self):
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=HTTPServerError(503, {}, None),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:request_corporations")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.context["corps"], [])

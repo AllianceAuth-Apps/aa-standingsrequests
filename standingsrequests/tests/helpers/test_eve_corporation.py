@@ -1,8 +1,12 @@
+import threading
 from http import HTTPStatus
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pook
 
+from django.core.cache import cache
+from esi.exceptions import ESIBucketLimitException, ESIErrorLimitException
+from esi.openapi_clients import ESIClientProvider, esi_client_factory_sync
 from eveuniverse.tests.testdata.factories_2 import EveEntityAllianceFactory
 
 from app_utils.testdata_factories import EveCharacterFactory, EveCorporationInfoFactory
@@ -12,6 +16,7 @@ from standingsrequests.helpers.eve_corporation import (
     EveCorporationHelper,
     user_can_request_corporation_standing,
 )
+from standingsrequests.providers import spec_file
 from standingsrequests.tests.factories import (
     EveCorporationHelperFactory,
     UserMainRequestorFactory,
@@ -209,15 +214,6 @@ class TestEveCorporation_GetManyById(TestCaseWithClearCache):
                 "ticker": "string",
             },
         )
-        pook.get(
-            make_esi_url("status"),
-            reply=HTTPStatus.OK,
-            response_json={
-                "players": 42,
-                "server_version": "string",
-                "start_time": "2019-08-24T14:15:22Z",
-            },
-        )
 
         # when
         result = EveCorporationHelper.get_many_by_id(
@@ -228,6 +224,138 @@ class TestEveCorporation_GetManyById(TestCaseWithClearCache):
         got = {obj.corporation_id for obj in result}
         self.assertSetEqual(got, {corporation_id_1, corporation_id_2})
         self.assertTrue(pook.isdone())
+
+
+class TestEveCorporation_GetManyById_EsiProblems(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+
+    @staticmethod
+    def _mock_esi_corporation(corporation_id: int):
+        pook.get(
+            make_esi_url(f"corporations/{corporation_id}"),
+            reply=HTTPStatus.OK,
+            response_json={
+                "ceo_id": 90000001,
+                "creator_id": 90000001,
+                "member_count": 1,
+                "name": f"corp #{corporation_id}",
+                "tax_rate": 0,
+                "ticker": "string",
+            },
+        )
+
+    def _get_ids(self, *corporation_ids: int) -> set[int]:
+        return {
+            obj.corporation_id
+            for obj in EveCorporationHelper.get_many_by_id(corporation_ids)
+        }
+
+    def _get_ids_when_fetching_raises(self, ex: Exception) -> set[int]:
+        """Fetch two corporations, of which only the second can be fetched."""
+        corporation = EveCorporationHelper(corporation_id=98000002)
+
+        def fetch(corporation_id: int):
+            if corporation_id == corporation.corporation_id:
+                return corporation
+            raise ex
+
+        with patch.object(EveCorporationHelper, "fetch_corporation_from_api", fetch):
+            return self._get_ids(98000001, 98000002)
+
+    @pook.on
+    def test_should_skip_corporation_when_esi_returns_server_error(self):
+        # given
+        pook.get(
+            make_esi_url("corporations/98000001"),
+            reply=HTTPStatus.INTERNAL_SERVER_ERROR,
+            response_json={"error": "some error"},
+        )
+        self._mock_esi_corporation(98000002)
+
+        # when
+        got = self._get_ids(98000001, 98000002)
+
+        # then
+        self.assertEqual(got, {98000002})
+
+    @pook.on
+    def test_should_return_nothing_when_esi_is_down(self):
+        # given
+        for corporation_id in (98000001, 98000002):
+            pook.get(
+                make_esi_url(f"corporations/{corporation_id}"),
+                reply=HTTPStatus.INTERNAL_SERVER_ERROR,
+                response_json={"error": "some error"},
+            )
+
+        # when
+        got = self._get_ids(98000001, 98000002)
+
+        # then
+        self.assertEqual(got, set())
+
+    def test_should_skip_corporation_when_error_limit_is_reached(self):
+        # when
+        got = self._get_ids_when_fetching_raises(ESIErrorLimitException(reset=10))
+
+        # then
+        self.assertEqual(got, {98000002})
+
+    def test_should_skip_corporation_when_bucket_limit_is_reached(self):
+        # when
+        got = self._get_ids_when_fetching_raises(
+            ESIBucketLimitException(bucket=MagicMock(), reset=10)
+        )
+
+        # then
+        self.assertEqual(got, {98000002})
+
+    @patch("esi.openapi_clients.EsiOperation.result")
+    def test_should_return_cached_corporations_without_calling_esi(
+        self, mock_esi_result: MagicMock
+    ):
+        # given
+        mock_esi_result.side_effect = ESIErrorLimitException(reset=10)
+        corporation = EveCorporationHelper(corporation_id=98000001)
+        cache.set(EveCorporationHelper._get_cache_key(98000001), corporation)
+
+        # when
+        got = self._get_ids(98000001)
+
+        # then
+        self.assertEqual(got, {98000001})
+        self.assertFalse(mock_esi_result.called)
+
+    @pook.on
+    def test_should_build_esi_client_once_before_starting_threads(self):
+        # given
+        corporation_ids = {98000001, 98000002, 98000003}
+        for corporation_id in corporation_ids:
+            self._mock_esi_corporation(corporation_id)
+        new_provider = ESIClientProvider(
+            compatibility_date="2025-12-16",
+            ua_appname="test",
+            ua_version="1",
+            operations=["GetCorporationsCorporationId"],
+            spec_file=spec_file,
+        )
+        building_threads = []
+
+        def build_client(*args, **kwargs):
+            building_threads.append(threading.current_thread())
+            return esi_client_factory_sync(*args, **kwargs)
+
+        # when
+        with (
+            patch(EVECORPORATION_PATH + ".esi", new_provider),
+            patch("esi.openapi_clients.esi_client_factory_sync", build_client),
+        ):
+            got = self._get_ids(*corporation_ids)
+
+        # then
+        self.assertEqual(got, corporation_ids)
+        self.assertEqual(building_threads, [threading.current_thread()])
 
 
 class TestEveCorporation_MemberTokensCountForUser(NoSocketsTestCase):

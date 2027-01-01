@@ -2,11 +2,13 @@ import datetime as dt
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
+from django.core.cache import cache
 from django.forms.models import model_to_dict
 from django.http import Http404
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils.timezone import now
+from esi.exceptions import ESIErrorLimitException, HTTPServerError
 from eveuniverse.tests.testdata.factories_2 import (
     EveEntityAllianceFactory,
     EveEntityCharacterFactory,
@@ -23,6 +25,7 @@ from standingsrequests.models import (
 from standingsrequests.tests.factories import (
     ContactSetFactory,
     StandingRequestCharacterFactory,
+    StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
     StandingRevocationCorporationFactory,
     UserMainApproverFactory,
@@ -936,3 +939,89 @@ class TestManageStandings(NoSocketsTestCase):
         self.assertEqual(response.context["requests_count"], 2)
         self.assertEqual(response.context["revocations_count"], 1)
         self.assertEqual(response.context["organization"], organization)
+
+
+class TestManageListsWhenEsiIsDown(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+        self.client.force_login(UserMainApproverFactory())
+
+    def test_should_list_corporation_requests_when_error_limit_is_reached(self):
+        # given
+        sr = StandingRequestCorporationFactory()
+
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=ESIErrorLimitException(reset=10),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:manage_requests_list")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            [obj["contact_id"] for obj in response.context["requests"]],
+            [sr.contact_id],
+        )
+
+    def test_should_list_corporation_requests_when_esi_returns_server_error(self):
+        # given
+        sr = StandingRequestCorporationFactory()
+
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=HTTPServerError(503, {}, None),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:manage_requests_list")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            [obj["contact_id"] for obj in response.context["requests"]],
+            [sr.contact_id],
+        )
+
+    def test_should_list_corporation_revocations_when_error_limit_is_reached(self):
+        # given
+        sr = StandingRevocationCorporationFactory()
+
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=ESIErrorLimitException(reset=10),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:manage_revocations_list")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            [obj["contact_id"] for obj in response.context["revocations"]],
+            [sr.contact_id],
+        )
+
+    def test_should_list_corporation_revocations_when_esi_returns_server_error(self):
+        # given
+        sr = StandingRevocationCorporationFactory()
+
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=HTTPServerError(503, {}, None),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:manage_revocations_list")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            [obj["contact_id"] for obj in response.context["revocations"]],
+            [sr.contact_id],
+        )
