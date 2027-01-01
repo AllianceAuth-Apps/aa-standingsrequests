@@ -536,3 +536,118 @@ class TestShouldNotChangeRequestsThroughGet(NoSocketsTestCase):
         # then
         self.assertEqual(response.status_code, HTTPStatus.METHOD_NOT_ALLOWED)
         self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+
+@patch(APP_CONFIG_PATH + ".SR_OPERATION_MODE", "alliance")
+@patch(APP_CONFIG_PATH + ".STANDINGS_API_CHARID", STANDINGS_API_CHARID)
+@patch(MANAGERS_PATH + ".create_eve_entities", MagicMock())
+@patch(VIEWS_PATH + ".update_associations_api")
+class TestCorporationsEnabledSetting(NoSocketsTestCase):
+    def setUp(self):
+        EveCharacterFactory(
+            character_id=STANDINGS_API_CHARID, alliance_id=STANDINGS_ALLIANCE_ID
+        )
+        EveEntityAllianceFactory(id=STANDINGS_ALLIANCE_ID)
+        self.user = UserMainRequestorFactory()
+        self.client.force_login(self.user)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing", lambda **_: True)
+    def test_should_not_create_corporation_request_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        response = self.client.post(
+            reverse("standingsrequests:request_corp_standing", args=[corporation.id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(mock_update_associations_api.delay.called)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", True)
+    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing", lambda **_: True)
+    def test_should_create_corporation_request_when_enabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        response = self.client.post(
+            reverse("standingsrequests:request_corp_standing", args=[corporation.id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        sr = StandingRequest.objects.get()
+        self.assertEqual(sr.contact_id, corporation.id)
+        self.assertEqual(sr.user, self.user)
+        self.assertTrue(mock_update_associations_api.delay.called)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    def test_should_remove_corporation_request_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        sr = StandingRequestCorporationFactory(user=self.user)
+
+        # when
+        response = self.client.post(
+            reverse("standingsrequests:remove_corp_standing", args=[sr.contact_id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    def test_should_create_character_request_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        character = EveCharacterFactory()
+        add_character_to_user(self.user, character)
+
+        # when
+        response = self.client.post(
+            reverse(
+                "standingsrequests:request_character_standing",
+                args=[character.character_id],
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertEqual(
+            StandingRequest.objects.get().contact_id, character.character_id
+        )
+        self.assertTrue(mock_update_associations_api.delay.called)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", True)
+    def test_should_show_corporations_tab_when_enabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # when
+        response = self.client.get(reverse("standingsrequests:create_requests"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertContains(response, 'id="corporations"')
+        self.assertContains(response, 'data-bs-target="#corporations"')
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    def test_should_hide_corporations_tab_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # when
+        response = self.client.get(reverse("standingsrequests:create_requests"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertNotContains(response, 'id="corporations"')
+        self.assertNotContains(response, 'data-bs-target="#corporations"')

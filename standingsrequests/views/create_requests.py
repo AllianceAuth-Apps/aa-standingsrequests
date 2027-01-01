@@ -3,7 +3,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.models import User
-from django.http import HttpRequest
+from django.http import Http404, HttpRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
@@ -360,6 +360,9 @@ def request_corp_standing(request: HttpRequest, corporation_id):
     """
     For a user to request standings for their own corp
     """
+    if not SR_CORPORATIONS_ENABLED:
+        raise Http404("Requesting standings for corporations is disabled.")
+
     corporation_id = int(corporation_id)
     logger.debug(
         "Standings request from user %s for corpID %d", request.user, corporation_id
