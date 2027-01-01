@@ -1,5 +1,6 @@
 import datetime as dt
 from http import HTTPStatus
+from unittest.mock import patch
 
 from django.urls import reverse
 from django.utils.timezone import now
@@ -7,8 +8,13 @@ from django.utils.timezone import now
 from app_utils.testdata_factories import UserMainFactory
 from app_utils.testing import NoSocketsTestCase
 
-from standingsrequests.models import ContactLabel
-from standingsrequests.tests.factories import ContactCharacterFactory, ContactSetFactory
+from standingsrequests.models import ContactLabel, RequestLogEntry
+from standingsrequests.tests.factories import (
+    ContactCharacterFactory,
+    ContactSetFactory,
+    StandingRevocationCharacterFactory,
+    UserMainApproverFactory,
+)
 
 
 class TestContactAdmin(NoSocketsTestCase):
@@ -53,3 +59,25 @@ class TestContactAdmin(NoSocketsTestCase):
             if getattr(spec, "parameter_name", "") == "label"
         )
         self.assertEqual(labels, [(1, "label 1")])
+
+
+class TestRequestLogEntryAdmin(NoSocketsTestCase):
+    @patch("standingsrequests.managers.create_eve_entities")
+    def test_should_show_entry_of_revocation_without_user(
+        self, mock_create_eve_entities
+    ):
+        # given
+        RequestLogEntry.objects.create_from_standing_request(
+            StandingRevocationCharacterFactory(user=None),
+            RequestLogEntry.Action.CONFIRMED,
+            UserMainApproverFactory(),
+        )
+        self.client.force_login(UserMainFactory(is_staff=True, is_superuser=True))
+
+        # when
+        response = self.client.get(
+            reverse("admin:standingsrequests_requestlogentry_changelist")
+        )
+
+        # then
+        self.assertContains(response, '<td class="field-_requested_by">deleted</td>')

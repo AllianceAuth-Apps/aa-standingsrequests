@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import pook
 
+from django.contrib.auth.models import User
 from eveuniverse.tests.testdata.factories_2 import (
     EveEntityAllianceFactory,
     EveEntityCharacterFactory,
@@ -34,6 +35,7 @@ from standingsrequests.tests.factories import (
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
+    StandingRevocationCorporationFactory,
     StateFactory,
     UserMainApproverFactory,
     make_esi_url,
@@ -441,6 +443,119 @@ class TestRequestLogEntryManager_CreateFromStandingRequest(NoSocketsTestCase):
         self.assertEqual(obj.requested_by.user.username, sr.user.username)
         self.assertEqual(obj.requested_for.character.id, sr.contact_id)
         self.assertTrue(mock_create_eve_entities.delay.called)
+
+    def test_should_create_entry_for_character_revocation_without_user(
+        self, mock_create_eve_entities
+    ):
+        # given
+        approver = UserMainApproverFactory()
+        sr = StandingRevocationCharacterFactory(user=None)
+
+        # when
+        obj: RequestLogEntry = RequestLogEntry.objects.create_from_standing_request(
+            sr, RequestLogEntry.Action.CONFIRMED, approver
+        )
+
+        # then
+        self.assertEqual(obj.action_by.user, approver)
+        self.assertEqual(obj.request_type, RequestLogEntry.RequestType.REVOCATION)
+        self.assertEqual(obj.requested_by.user.username, "deleted")
+        self.assertIsNone(obj.requested_by.character)
+        self.assertEqual(obj.requested_for.character.id, sr.contact_id)
+        self.assertTrue(mock_create_eve_entities.delay.called)
+
+    def test_should_create_entry_for_corporation_revocation_without_user(
+        self, mock_create_eve_entities
+    ):
+        # given
+        approver = UserMainApproverFactory()
+        sr = StandingRevocationCorporationFactory(user=None)
+
+        # when
+        obj: RequestLogEntry = RequestLogEntry.objects.create_from_standing_request(
+            sr, RequestLogEntry.Action.REJECTED, approver
+        )
+
+        # then
+        self.assertEqual(obj.request_type, RequestLogEntry.RequestType.REVOCATION)
+        self.assertEqual(obj.requested_by.user.username, "deleted")
+        self.assertEqual(obj.requested_for.corporation.id, sr.contact_id)
+
+    def test_should_reuse_logged_user_for_revocations_without_user(
+        self, mock_create_eve_entities
+    ):
+        # given
+        approver = UserMainApproverFactory()
+        entry = RequestLogEntry.objects.create_from_standing_request(
+            StandingRevocationCharacterFactory(user=None),
+            RequestLogEntry.Action.CONFIRMED,
+            approver,
+        )
+
+        # when
+        obj = RequestLogEntry.objects.create_from_standing_request(
+            StandingRevocationCharacterFactory(user=None),
+            RequestLogEntry.Action.CONFIRMED,
+            approver,
+        )
+
+        # then
+        self.assertEqual(obj.requested_by, entry.requested_by)
+
+    def test_should_create_entry_when_several_deleted_users_are_identical(
+        self, mock_create_eve_entities
+    ):
+        # given
+        for username in ("no-main-1", "no-main-2"):
+            user = User.objects.create_user(username)
+            FrozenAuthUser.objects.get_or_create_from_user(user)
+            user.delete()
+        sr = StandingRevocationCharacterFactory(user=None)
+
+        # when
+        obj = RequestLogEntry.objects.create_from_standing_request(
+            sr, RequestLogEntry.Action.CONFIRMED, UserMainApproverFactory()
+        )
+
+        # then
+        self.assertEqual(obj.requested_by.user.username, "deleted")
+        self.assertEqual(
+            FrozenAuthUser.objects.filter(user__username="deleted").count(), 2
+        )
+
+    def test_should_not_reuse_deleted_user_with_main_for_revocation_without_user(
+        self, mock_create_eve_entities
+    ):
+        # given
+        user = UserMainFactory()
+        deleted_user, _ = FrozenAuthUser.objects.get_or_create_from_user(user)
+        user.delete()
+        sr = StandingRevocationCharacterFactory(user=None)
+
+        # when
+        obj = RequestLogEntry.objects.create_from_standing_request(
+            sr, RequestLogEntry.Action.CONFIRMED, UserMainApproverFactory()
+        )
+
+        # then
+        self.assertNotEqual(obj.requested_by, deleted_user)
+        self.assertEqual(obj.requested_by.user.username, "deleted")
+        self.assertIsNone(obj.requested_by.character)
+
+    def test_should_create_entry_for_revocation_without_user_and_approver(
+        self, mock_create_eve_entities
+    ):
+        # given
+        sr = StandingRevocationCharacterFactory(user=None)
+
+        # when
+        obj = RequestLogEntry.objects.create_from_standing_request(
+            sr, RequestLogEntry.Action.CONFIRMED, None
+        )
+
+        # then
+        self.assertIsNone(obj.action_by)
+        self.assertEqual(obj.requested_by.user.username, "deleted")
 
 
 class TestFrozenAuthUserManager_GetOrCreateFromUser(NoSocketsTestCase):

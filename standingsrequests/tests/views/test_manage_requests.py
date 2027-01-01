@@ -10,13 +10,20 @@ from eveuniverse.tests.testdata.factories_2 import (
     EveEntityCharacterFactory,
 )
 
+from app_utils.testdata_factories import EveCharacterFactory
 from app_utils.testing import NoSocketsTestCase
 
-from standingsrequests.models import StandingRequest, StandingRevocation
+from standingsrequests.models import (
+    RequestLogEntry,
+    StandingRequest,
+    StandingRevocation,
+)
 from standingsrequests.tests.factories import (
     StandingRequestCharacterFactory,
     StandingRevocationCharacterFactory,
+    StandingRevocationCorporationFactory,
     UserMainApproverFactory,
+    UserMainRequestorFactory,
 )
 from standingsrequests.tests.utils import TestCaseWithClearCache
 from standingsrequests.views import manage_requests
@@ -453,6 +460,206 @@ class TestManageRevocationsWrite(NoSocketsTestCase):
         # then
         self.assertFalse(mock_create_from_standing_request.called)
         self.assertFalse(mock_notify.called)
+
+
+@patch("standingsrequests.managers.create_eve_entities")
+@patch(MODULE_PATH + ".SR_NOTIFICATIONS_ENABLED", True)
+@patch(MODULE_PATH + ".notify")
+class TestManageRevocationsWriteWithoutUser(NoSocketsTestCase):
+    def test_should_confirm_revocation(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCharacterFactory(user=None)
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
+        self.assertTrue(revocation.action_date)
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, RequestLogEntry.Action.CONFIRMED)
+        self.assertEqual(entry.requested_by.user.username, "deleted")
+        self.assertFalse(mock_notify.called)
+
+    def test_should_reject_revocation(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCharacterFactory(user=None)
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.delete(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRevocation.objects.exists())
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, RequestLogEntry.Action.REJECTED)
+        self.assertEqual(entry.requested_by.user.username, "deleted")
+        self.assertFalse(mock_notify.called)
+
+    def test_should_confirm_revocation_after_account_was_deleted(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        user = UserMainRequestorFactory()
+        sr = StandingRequestCharacterFactory(user=user, effective=True)
+        user.delete()
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
+        self.assertTrue(revocation.action_date)
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, RequestLogEntry.Action.CONFIRMED)
+        self.assertEqual(entry.requested_by.user.username, "deleted")
+        self.assertFalse(mock_notify.called)
+
+    def test_should_reject_revocation_after_account_was_deleted(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        user = UserMainRequestorFactory()
+        sr = StandingRequestCharacterFactory(user=user, effective=True)
+        user.delete()
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.delete(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRevocation.objects.exists())
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, RequestLogEntry.Action.REJECTED)
+        self.assertEqual(entry.requested_by.user.username, "deleted")
+        self.assertFalse(mock_notify.called)
+
+    def test_should_confirm_corporation_revocation(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCorporationFactory(user=None)
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        sr.refresh_from_db()
+        self.assertTrue(sr.action_date)
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, RequestLogEntry.Action.CONFIRMED)
+        self.assertEqual(entry.requested_by.user.username, "deleted")
+        self.assertFalse(mock_notify.called)
+
+    def test_should_reject_corporation_revocation(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCorporationFactory(user=None)
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.delete(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRevocation.objects.exists())
+        entry = RequestLogEntry.objects.get()
+        self.assertEqual(entry.action, RequestLogEntry.Action.REJECTED)
+        self.assertEqual(entry.requested_by.user.username, "deleted")
+        self.assertFalse(mock_notify.called)
+
+    def test_should_confirm_all_revocations_when_only_one_has_a_user(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        sr = StandingRevocationCharacterFactory(user=None)
+        user = UserMainRequestorFactory()
+        StandingRevocationCharacterFactory(contact_id=sr.contact_id, user=user)
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.put(
+            reverse(
+                "standingsrequests:manage_revocations_write",
+                kwargs={"contact_id": sr.contact_id},
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRevocation.objects.pending_requests().exists())
+        self.assertCountEqual(
+            RequestLogEntry.objects.values_list(
+                "requested_by__user__username", flat=True
+            ),
+            ["deleted", user.username],
+        )
+        self.assertFalse(mock_notify.called)
+
+    def test_should_list_revocation_after_account_was_deleted(
+        self, mock_notify: MagicMock, mock_create_eve_entities: MagicMock
+    ):
+        # given
+        user = UserMainRequestorFactory()
+        character = EveCharacterFactory()
+        StandingRequestCharacterFactory(
+            user=user, contact_id=character.character_id, effective=True
+        )
+        user.delete()
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.get(reverse("standingsrequests:manage_revocations_list"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            [obj["contact_id"] for obj in response.context["revocations"]],
+            [character.character_id],
+        )
 
 
 @patch(MODULE_PATH + ".app_config.standings_source_entity")

@@ -830,7 +830,12 @@ class RequestLogEntryManagerBase(models.Manager):
         action_by: User,
     ) -> Any | None:
         """Create a log entry for an action on a request or revocation."""
-        from standingsrequests.models import FrozenAlt, FrozenAuthUser, RequestLogEntry
+        from standingsrequests.models import (
+            FrozenAlt,
+            FrozenAuthUser,
+            RequestLogEntry,
+            get_or_create_sentinel_user,
+        )
 
         requested_for: FrozenAlt = (
             FrozenAlt.objects.get_or_create_from_standing_request(standing_request)[0]
@@ -842,8 +847,10 @@ class RequestLogEntryManagerBase(models.Manager):
         else:
             action_by_obj = None
 
+        # revocations have no user after the account was deleted
+        requested_by = standing_request.user or get_or_create_sentinel_user()
         requested_by_obj: FrozenAuthUser = (
-            FrozenAuthUser.objects.get_or_create_from_user(standing_request.user)[0]
+            FrozenAuthUser.objects.get_or_create_from_user(requested_by)[0]
         )
         request_type = RequestLogEntry.RequestType.from_standing_request(
             standing_request
@@ -889,45 +896,41 @@ class FrozenAuthUserManagerBase(models.Manager):
         else:
             character_id = corporation_id = alliance_id = faction_id = None
 
-        try:
-            obj = self.get(
-                user_id=user.id,
-                character_id=character_id,
-                corporation_id=corporation_id,
-                alliance_id=alliance_id,
-                faction_id=faction_id,
-            )
+        # there can be several identical objects after users were deleted
+        obj = self.filter(
+            user_id=user.id,
+            character_id=character_id,
+            corporation_id=corporation_id,
+            alliance_id=alliance_id,
+            faction_id=faction_id,
+        ).first()
+        if obj:
             return obj, False
 
-        except self.model.DoesNotExist:
-            alliance = (
-                EveEntity.objects.get_or_create(id=alliance_id)[0]
-                if alliance_id
-                else None
-            )
-            character = (
-                EveEntity.objects.get_or_create(id=character_id)[0]
-                if character_id
-                else None
-            )
-            corporation = (
-                EveEntity.objects.get_or_create(id=corporation_id)[0]
-                if corporation_id
-                else None
-            )
-            faction = (
-                EveEntity.objects.get_or_create(id=faction_id)[0]
-                if faction_id
-                else None
-            )
-            return self.get_or_create(
-                user=user,
-                character=character,
-                corporation=corporation,
-                alliance=alliance,
-                faction=faction,
-                state=user.profile.state,
-            )
+        alliance = (
+            EveEntity.objects.get_or_create(id=alliance_id)[0] if alliance_id else None
+        )
+        character = (
+            EveEntity.objects.get_or_create(id=character_id)[0]
+            if character_id
+            else None
+        )
+        corporation = (
+            EveEntity.objects.get_or_create(id=corporation_id)[0]
+            if corporation_id
+            else None
+        )
+        faction = (
+            EveEntity.objects.get_or_create(id=faction_id)[0] if faction_id else None
+        )
+        return self.get_or_create(
+            user=user,
+            character=character,
+            corporation=corporation,
+            alliance=alliance,
+            faction=faction,
+            state=user.profile.state,
+        )
 
 
 FrozenAuthUserManager = FrozenAuthUserManagerBase.from_queryset(FrozenAuthUserQuerySet)

@@ -443,6 +443,26 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
             [call.kwargs["user"] for call in mock_notify.call_args_list], [owner]
         )
 
+    def test_should_remove_effective_revocation_without_user_or_owner(
+        self, mock_notify
+    ):
+        # given
+        contact = ContactCharacterFactory(standing=0)
+        StandingRevocationCharacterFactory(
+            contact_id=contact.contact_id,
+            user=None,
+            action_by=UserMainApproverFactory(),
+            action_date=now(),
+        )
+
+        # when
+        with patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True):
+            StandingRevocation.objects.process_requests()
+
+        # then
+        self.assertFalse(StandingRevocation.objects.exists())
+        self.assertFalse(mock_notify.called)
+
     def test_raise_exception_when_called_from_abstract_class(self, mock_notify):
         with self.assertRaises(TypeError):
             AbstractStandingsRequest.objects.process_requests()
