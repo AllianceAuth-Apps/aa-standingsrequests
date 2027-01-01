@@ -305,8 +305,8 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
             elif not is_satisfied_standing and not is_currently_effective:
                 # Check the standing hasn't been set actioned
                 # and not updated in game
-                actioned_timeout = standing_request.check_actioned_timeout()
-                if actioned_timeout is not None and actioned_timeout:
+                manager = standing_request.action_by
+                if standing_request.check_actioned_timeout():
                     logger.info(
                         "Standing request for contact ID %d has timed out "
                         "and will be reset",
@@ -314,7 +314,7 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
                     )
                     if SR_NOTIFICATIONS_ENABLED:
                         self._notify_user_about_timed_out_request(
-                            standing_request, contact, actioned_timeout
+                            standing_request, contact, manager
                         )
 
     def _notify_user_about_standing_change(
@@ -380,7 +380,7 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
         self,
         standing_request: AbstractStandingsRequest,
         contact: EveEntity,
-        actioned_timeout,
+        manager: User | None,
     ):
         title = _("Standing Request for %s reset") % contact.name
         user = standing_request.user
@@ -396,7 +396,8 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
         }
 
         # Notify standing manager
-        notify(user=actioned_timeout, title=title, message=message)
+        if manager:
+            notify(user=manager, title=title, message=message)
         # Notify the user
         if user:
             notify(user=user, title=title, message=message)

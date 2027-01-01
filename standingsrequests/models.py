@@ -432,16 +432,12 @@ class AbstractStandingsRequest(models.Model):
         """
         Check that a standing hasn't been marked as actioned
         and is still not effective ~24hr later
-        :return: User if the actioned has timed out, False if it has not,
+        :return: True if the actioned has timed out, False if it has not,
         None if the check was unsuccessful
         """
         logger.debug("Checking standings request timeout")
-        if self.is_effective:
-            logger.debug("Standing is already marked as effective...")
-            return None
-
-        if self.action_by is None:
-            logger.debug("Standing was never actioned, cannot timeout")
+        if not self.is_actioned:
+            logger.debug("Standing is not actioned, cannot timeout")
             return None
 
         try:
@@ -452,19 +448,17 @@ class AbstractStandingsRequest(models.Model):
 
         # Reset request that has not become effective after timeout expired
         if (
-            self.action_date
-            and self.action_date + dt.timedelta(hours=SR_STANDING_TIMEOUT_HOURS)
+            self.action_date + dt.timedelta(hours=SR_STANDING_TIMEOUT_HOURS)
             < latest.date
         ):
             logger.info(
                 "Standing actioned timed out, resetting actioned for contact_id %d",
                 self.contact_id,
             )
-            actioner = self.action_by
             self.action_by = None
             self.action_date = None
             self.save()
-            return actioner
+            return True
         return False
 
 
@@ -574,7 +568,7 @@ class StandingRequest(AbstractStandingsRequest):
         """
         reason = kwargs.pop("reason", None)
         revocation_user = kwargs.pop("revocation_user", self.user)
-        if self.action_by is not None or self.is_effective:
+        if self.is_actioned or self.is_effective:
             # Check if theres not already a revocation pending
             if not StandingRevocation.objects.has_pending_request(self.contact_id):
                 logger.debug(

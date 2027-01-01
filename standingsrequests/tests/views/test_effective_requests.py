@@ -10,7 +10,10 @@ from django.utils.timezone import now
 from app_utils.testdata_factories import UserMainFactory
 from app_utils.testing import NoSocketsTestCase, json_response_to_python
 
-from standingsrequests.tests.factories import UserMainApproverFactory
+from standingsrequests.tests.factories import (
+    StandingRequestCharacterFactory,
+    UserMainApproverFactory,
+)
 
 MODULE_PATH = "standingsrequests.views.effective_requests"
 
@@ -141,3 +144,17 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
 
         # then
         self.assertEqual(response.status_code, HTTPStatus.FOUND)
+
+    def test_should_show_system_when_manager_was_deleted(self):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+        sr.action_by.delete()
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.get(reverse("standingsrequests:effective_requests_data"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        (row,) = json_response_to_python(response)["data"]
+        self.assertEqual(row["action_by"], "(System)")

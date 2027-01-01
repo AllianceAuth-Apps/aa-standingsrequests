@@ -662,6 +662,49 @@ class TestCorporationsEnabledSetting(NoSocketsTestCase):
         self.assertNotContains(response, 'data-bs-target="#corporations"')
 
 
+class TestRequestPagesWithDeletedManager(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+        ContactSetFactory()
+        self.user = UserMainRequestorFactory()
+        self.main = self.user.profile.main_character
+        self.client.force_login(self.user)
+
+    def test_should_show_actioned_character_request(self):
+        # given
+        sr = StandingRequestCharacterFactory(
+            user=self.user, contact_id=self.main.character_id, actioned=True
+        )
+        sr.action_by.delete()
+
+        # when
+        response = self.client.get(reverse("standingsrequests:request_characters"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        (row,) = response.context["characters"]
+        self.assertTrue(row["requestActioned"])
+
+    @patch(VIEWS_PATH + ".EveCorporationHelper.get_many_by_id")
+    def test_should_show_actioned_corporation_request(self, mock_get_many_by_id):
+        # given
+        mock_get_many_by_id.return_value = [
+            EveCorporationHelperFactory(corporation_id=self.main.corporation_id)
+        ]
+        sr = StandingRequestCorporationFactory(
+            user=self.user, contact_id=self.main.corporation_id, actioned=True
+        )
+        sr.action_by.delete()
+
+        # when
+        response = self.client.get(reverse("standingsrequests:request_corporations"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        (row,) = response.context["corps"]
+        self.assertTrue(row["requestActioned"])
+
+
 class TestRequestCorporationsWhenEsiIsDown(TestCaseWithClearCache):
     def setUp(self):
         cache.clear()

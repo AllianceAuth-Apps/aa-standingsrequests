@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from django.urls import reverse
 from django.utils.timezone import now
+from eveuniverse.tests.testdata.factories_2 import EveEntityCharacterFactory
 
 from app_utils.testdata_factories import UserMainFactory
 from app_utils.testing import NoSocketsTestCase
@@ -12,6 +13,7 @@ from standingsrequests.models import ContactLabel, RequestLogEntry
 from standingsrequests.tests.factories import (
     ContactCharacterFactory,
     ContactSetFactory,
+    StandingRequestCharacterFactory,
     StandingRevocationCharacterFactory,
     UserMainApproverFactory,
 )
@@ -81,3 +83,32 @@ class TestRequestLogEntryAdmin(NoSocketsTestCase):
 
         # then
         self.assertContains(response, '<td class="field-_requested_by">deleted</td>')
+
+
+class TestAdminWithDeletedManager(NoSocketsTestCase):
+    @patch("standingsrequests.managers.create_eve_entities")
+    def test_should_show_lists(self, mock_create_eve_entities):
+        # given
+        manager = UserMainApproverFactory()
+        for factory in [
+            StandingRequestCharacterFactory,
+            StandingRevocationCharacterFactory,
+        ]:
+            obj = factory(action_by=manager, action_date=now())
+            EveEntityCharacterFactory(id=obj.contact_id)
+            RequestLogEntry.objects.create_from_standing_request(
+                obj, RequestLogEntry.Action.CONFIRMED, manager
+            )
+        manager.delete()
+        self.client.force_login(UserMainFactory(is_staff=True, is_superuser=True))
+
+        for model_name in ["standingrequest", "standingrevocation", "requestlogentry"]:
+            with self.subTest(model_name=model_name):
+                # when
+                response = self.client.get(
+                    reverse(f"admin:standingsrequests_{model_name}_changelist")
+                )
+
+                # then
+                self.assertEqual(response.status_code, HTTPStatus.OK)
+                self.assertTrue(response.context["cl"].queryset.exists())

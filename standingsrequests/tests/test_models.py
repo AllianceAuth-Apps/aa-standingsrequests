@@ -394,15 +394,59 @@ class TestStandingRequest_CheckActionedTimeout(NoSocketsTestCase):
         got = sr.check_actioned_timeout()
 
         # then
-        self.assertEqual(got, approver)
+        self.assertTrue(got)
         sr.refresh_from_db()
         self.assertIsNone(sr.action_by)
         self.assertIsNone(sr.action_date)
 
+    def test_should_reset_when_timed_out_and_manager_was_deleted(self):
+        for factory in [
+            StandingRequestCharacterFactory,
+            StandingRevocationCharacterFactory,
+        ]:
+            with self.subTest(factory=factory.__name__):
+                # given
+                ContactSetFactory()
+                manager = UserMainApproverFactory()
+                obj = factory(
+                    action_by=manager, action_date=now() - timedelta(hours=25)
+                )
+                manager.delete()
+                obj.refresh_from_db()
+
+                # when
+                got = obj.check_actioned_timeout()
+
+                # then
+                self.assertTrue(got)
+                obj.refresh_from_db()
+                self.assertTrue(obj.is_pending)
+
+    def test_should_not_reset_before_timeout_when_manager_was_deleted(self):
+        for factory in [
+            StandingRequestCharacterFactory,
+            StandingRevocationCharacterFactory,
+        ]:
+            with self.subTest(factory=factory.__name__):
+                # given
+                ContactSetFactory()
+                manager = UserMainApproverFactory()
+                obj = factory(action_by=manager, action_date=now())
+                manager.delete()
+                obj.refresh_from_db()
+
+                # when
+                got = obj.check_actioned_timeout()
+
+                # then
+                self.assertIs(got, False)
+                obj.refresh_from_db()
+                self.assertTrue(obj.is_actioned)
+
     def test_should_return_false_when_action_has_not_timed_out(self):
         # given
         ContactSetFactory()
-        my_request = StandingRequestCharacterFactory(pending=True)
+        my_request = StandingRequestCharacterFactory(actioned=True)
 
         # when
         got = my_request.check_actioned_timeout()
@@ -412,7 +456,7 @@ class TestStandingRequest_CheckActionedTimeout(NoSocketsTestCase):
 
     def test_should_return_none_when_no_contact_set_found(self):
         # given
-        sr = StandingRequestCharacterFactory(pending=True)
+        sr = StandingRequestCharacterFactory(actioned=True)
 
         # when
         got = sr.check_actioned_timeout()
@@ -482,15 +526,29 @@ class TestStandingRequest_Delete(NoSocketsTestCase):
         obj = StandingRevocation.objects.get(contact_id=sr.contact_id)
         self.assertIsNone(obj.user)
 
-    def test_should_delete_and_add_revocation_when_pending(self):
+    def test_should_delete_and_add_revocation_when_actioned(self):
         # given
-        sr = StandingRequestCharacterFactory(pending=True)
+        sr = StandingRequestCharacterFactory(actioned=True)
 
         # when
         sr.delete()
 
         # then
         self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
+        self.assertTrue(
+            StandingRevocation.objects.filter(contact_id=sr.contact_id).exists()
+        )
+
+    def test_should_add_revocation_when_actioned_and_manager_was_deleted(self):
+        # given
+        sr = StandingRequestCharacterFactory(actioned=True)
+        sr.action_by.delete()
+        sr.refresh_from_db()
+
+        # when
+        sr.delete()
+
+        # then
         self.assertTrue(
             StandingRevocation.objects.filter(contact_id=sr.contact_id).exists()
         )
@@ -605,6 +663,22 @@ class TestStandingRequest_Remove_Corporation(NoSocketsTestCase):
         # then
         self.assertTrue(got)
         self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+    def test_should_add_revocation_when_actioned_and_manager_was_deleted(self):
+        # given
+        sr = StandingRequestCorporationFactory(actioned=True)
+        sr.action_by.delete()
+        sr.refresh_from_db()
+
+        # when
+        got = sr.remove()
+
+        # then
+        self.assertTrue(got)
+        self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
+        self.assertTrue(
+            StandingRevocation.objects.filter(contact_id=sr.contact_id).exists()
+        )
 
     def test_should_not_remove_corporation_request_with_revocation_when_not_satisfied(
         self,

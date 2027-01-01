@@ -354,6 +354,42 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
             self.assertIn(contact.name, obj["message"])
             self.assertIn(sr.user.username, obj["message"])
 
+    def test_should_reset_and_notify_user_only_when_manager_was_deleted(
+        self, mock_notify
+    ):
+        for factory, standing in [
+            (StandingRequestCharacterFactory, -5),
+            (StandingRevocationCharacterFactory, 5),
+        ]:
+            with self.subTest(factory=factory.__name__):
+                # given
+                mock_notify.reset_mock()
+                contact = ContactCharacterFactory(standing=standing)
+                manager = UserMainApproverFactory()
+                user = UserMainRequestorFactory()
+                obj = factory(
+                    contact_id=contact.contact_id,
+                    user=user,
+                    action_by=manager,
+                    action_date=now() - timedelta(hours=25),
+                )
+                manager.delete()
+
+                # when
+                with (
+                    patch(MODELS_PATH + ".SR_STANDING_TIMEOUT_HOURS", 24),
+                    patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True),
+                ):
+                    type(obj).objects.process_requests()
+
+                # then
+                obj.refresh_from_db()
+                self.assertTrue(obj.is_pending)
+                self.assertEqual(
+                    [call.kwargs["user"] for call in mock_notify.call_args_list],
+                    [user],
+                )
+
     def test_should_reset_all_timed_out_revocations_when_one_has_no_user(
         self, mock_notify
     ):
@@ -391,7 +427,7 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
         contact = ContactCharacterFactory(standing=-5)
         StandingRequestCharacterFactory(
             contact_id=contact.contact_id,
-            pending=True,
+            actioned=True,
         )
 
         # when
