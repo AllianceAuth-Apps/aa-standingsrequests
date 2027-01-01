@@ -541,6 +541,76 @@ class TestAbstractStandingsRequest_ProcessRequests(NoSocketsTestCase):
         self.assertFalse(StandingRevocation.objects.exists())
         self.assertFalse(mock_notify.called)
 
+    def test_should_delete_effective_revocation_when_standing_is_back(
+        self, mock_notify
+    ):
+        for factory, contact_factory in [
+            (StandingRevocationCharacterFactory, ContactCharacterFactory),
+            (StandingRevocationCorporationFactory, ContactCorporationFactory),
+        ]:
+            with self.subTest(factory=factory.__name__):
+                # given
+                contact = contact_factory(standing=5)
+                factory(contact_id=contact.contact_id, effective=True)
+
+                # when
+                with patch(MANAGERS_PATH + ".SR_NOTIFICATIONS_ENABLED", True):
+                    StandingRevocation.objects.process_requests()
+
+                # then
+                self.assertFalse(StandingRevocation.objects.exists())
+                self.assertFalse(mock_notify.called)
+
+    def test_should_process_other_revocations_when_standing_is_back(self, mock_notify):
+        # given
+        contact_set = ContactSetFactory()
+        contact = ContactCharacterFactory(contact_set=contact_set, standing=5)
+        StandingRevocationCharacterFactory(
+            contact_id=contact.contact_id, effective=True
+        )
+        other = ContactCharacterFactory(contact_set=contact_set, standing=0)
+        StandingRevocationCharacterFactory(contact_id=other.contact_id)
+
+        # when
+        StandingRevocation.objects.process_requests()
+
+        # then
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_keep_open_revocation_when_standing_is_back(self, mock_notify):
+        # given
+        contact = ContactCharacterFactory(standing=5)
+        StandingRevocationCharacterFactory(
+            contact_id=contact.contact_id, effective=True
+        )
+        open_revocation = StandingRevocationCharacterFactory(
+            contact_id=contact.contact_id
+        )
+
+        # when
+        StandingRevocation.objects.process_requests()
+
+        # then
+        self.assertEqual(StandingRevocation.objects.get(), open_revocation)
+
+    def test_should_add_revocation_when_effective_request_lost_standing(
+        self, mock_notify
+    ):
+        # given
+        contact = ContactCharacterFactory(standing=-5)
+        StandingRequestCharacterFactory(contact_id=contact.contact_id, effective=True)
+
+        # when
+        StandingRequest.objects.process_requests()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, contact.contact_id)
+        self.assertEqual(
+            revocation.reason, AbstractStandingsRequest.Reason.REVOKED_IN_GAME
+        )
+
     def test_raise_exception_when_called_from_abstract_class(self, mock_notify):
         with self.assertRaises(TypeError):
             AbstractStandingsRequest.objects.process_requests()

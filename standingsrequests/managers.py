@@ -366,7 +366,10 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
             "satisfied in game. Deleting.",
             standing_request.contact_id,
         )
-        standing_request.delete(reason=StandingRevocation.Reason.REVOKED_IN_GAME)
+        if standing_request.is_standing_revocation:
+            standing_request.delete()
+        else:
+            standing_request.delete(reason=StandingRevocation.Reason.REVOKED_IN_GAME)
 
     def _remove_standing_request_after_revocation(self, standing_request):
         from standingsrequests.models import StandingRequest, StandingRevocation
