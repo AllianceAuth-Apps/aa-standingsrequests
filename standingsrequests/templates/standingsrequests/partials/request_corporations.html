@@ -45,35 +45,41 @@
                     </td>
                     <td>
                         {% if st.pendingRequest == True or st.requestActioned == True %}
-                            <a
-                                class="btn btn-warning text-nowrap"
-                                role="button"
-                                href="{% url 'standingsrequests:remove_corp_standing' corporation_id=st.corp.corporation_id %}"
-                                title="{% translate 'Cancel Request' %}">
-                                <i class="fa-solid fa-xmark" aria-hidden="true"></i>&nbsp;{% translate "Cancel" %}
-                            </a>
+                            <form method="post" action="{% url 'standingsrequests:remove_corp_standing' corporation_id=st.corp.corporation_id %}">
+                                {% csrf_token %}
+                                <button
+                                    type="submit"
+                                    class="btn btn-warning text-nowrap"
+                                    title="{% translate 'Cancel Request' %}">
+                                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>&nbsp;{% translate "Cancel" %}
+                                </button>
+                            </form>
                         {% elif st.pendingRevocation == True %}
                             <!-- Revoked, No actions -->
                         {% elif not st.hasStanding %}
                             {% if st.token_count >= st.corp.member_count %}
-                                <a
-                                    class="btn btn-success text-nowrap"
-                                    role="button"
-                                    href="{% url 'standingsrequests:request_corp_standing' corporation_id=st.corp.corporation_id %}"
-                                    title="{% translate 'Request to get standing for this corporation' %}">
-                                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>&nbsp;{% translate "Apply" %}
-                                </a>
+                                <form method="post" action="{% url 'standingsrequests:request_corp_standing' corporation_id=st.corp.corporation_id %}">
+                                    {% csrf_token %}
+                                    <button
+                                        type="submit"
+                                        class="btn btn-success text-nowrap"
+                                        title="{% translate 'Request to get standing for this corporation' %}">
+                                        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>&nbsp;{% translate "Apply" %}
+                                    </button>
+                                </form>
                             {% else %}
                                 <i class="fas fa-info-circle fa-lg fa-fw text-info" title="{% translate 'More keys required to request standings' %}"></i>
                             {% endif %}
                         {% else %}
-                            <a
-                                class="btn btn-danger text-nowrap"
-                                role="button"
-                                href="{% url 'standingsrequests:remove_corp_standing' corporation_id=st.corp.corporation_id %}"
-                                title="{% translate 'Request to revoke standing for this corporation' %}">
-                                <i class="fa-solid fa-reply-all" aria-hidden="true"></i>&nbsp;{% translate "Revoke" %}
-                            </a>
+                            <form method="post" action="{% url 'standingsrequests:remove_corp_standing' corporation_id=st.corp.corporation_id %}">
+                                {% csrf_token %}
+                                <button
+                                    type="submit"
+                                    class="btn btn-danger text-nowrap"
+                                    title="{% translate 'Request to revoke standing for this corporation' %}">
+                                    <i class="fa-solid fa-reply-all" aria-hidden="true"></i>&nbsp;{% translate "Revoke" %}
+                                </button>
+                            </form>
                         {% endif %}
                     </td>
                 </tr>
