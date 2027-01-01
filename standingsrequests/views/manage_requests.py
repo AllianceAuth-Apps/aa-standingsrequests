@@ -69,6 +69,20 @@ def manage_revocations_list(request):
     )
 
 
+def _render_pending_counts(request: HttpRequest) -> HttpResponse:
+    """Render the counters, so that htmx updates them on the page."""
+    requests_count = StandingRequest.objects.pending_requests().count()
+    revocations_count = StandingRevocation.objects.pending_requests().count()
+    context = {
+        "requests_count": requests_count,
+        "revocations_count": revocations_count,
+        "pending_total_count": requests_count + revocations_count,
+    }
+    return render(
+        request, "standingsrequests/partials/pending_counts_update.html", context
+    )
+
+
 # TODO: Combine views manage_requests_write and manage_revocations_write
 
 
@@ -89,7 +103,7 @@ def manage_requests_write(request: HttpRequest, contact_id):
             )
             actioned += 1
         if actioned > 0:
-            return HttpResponse("")
+            return _render_pending_counts(request)
         return HttpResponseNotFound()
 
     if request.method == "DELETE":
@@ -111,7 +125,7 @@ def manage_requests_write(request: HttpRequest, contact_id):
             }
 
             notify(user=standing_request.user, title=title, message=message)
-        return HttpResponse("")
+        return _render_pending_counts(request)
 
     return HttpResponseNotFound()
 
@@ -138,7 +152,7 @@ def manage_revocations_write(request: HttpRequest, contact_id):
             actioned += 1
 
         if actioned > 0:
-            return HttpResponse("")
+            return _render_pending_counts(request)
 
         return HttpResponseNotFound()
 
@@ -163,6 +177,6 @@ def manage_revocations_write(request: HttpRequest, contact_id):
             ) % {"character": entity_name, "user": request.user}
 
             notify(user=standing_revocation.user, title=title, message=message)
-        return HttpResponse("")
+        return _render_pending_counts(request)
 
     return HttpResponseNotFound()
