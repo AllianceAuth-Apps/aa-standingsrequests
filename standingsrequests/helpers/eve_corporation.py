@@ -125,8 +125,7 @@ class EveCorporationHelper:
     def get_by_id(
         cls, corporation_id: int, ignore_cache: bool = False
     ) -> Optional["EveCorporationHelper"]:
-        """Get a corporation from the cache or ESI if not cached
-        Corps are cached for 3 hours
+        """Get a corporation from the cache or ESI if not cached.
 
         Params
         - corporation_id: int corporation ID to get
