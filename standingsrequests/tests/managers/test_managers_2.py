@@ -259,6 +259,136 @@ class TestCharacterAffiliationsManager_UpdateFromESI(TestCaseWithClearCache):
         CharacterAffiliation.objects.update_from_esi()
 
 
+class TestCharacterAffiliationsManager_UpdateFromESI_EveCharacters(
+    TestCaseWithClearCache
+):
+    """Relations to Eve characters in Auth must survive the update from ESI."""
+
+    def setUp(self):
+        super().setUp()
+        self.contact_set = ContactSetFactory()
+        self.eve_character = EveCharacterFactory()
+        self.contact = ContactCharacterFactory(
+            contact_set=self.contact_set, contact_id=self.eve_character.character_id
+        )
+        self.corporation = EveEntityCorporationFactory()
+
+    def _mock_esi_response(self, *contacts):
+        pook.post(
+            make_esi_url("characters/affiliation"),
+            reply=HTTPStatus.OK,
+            response_json=[
+                {
+                    "character_id": contact.contact_id,
+                    "corporation_id": self.corporation.id,
+                }
+                for contact in contacts
+            ],
+        )
+
+    @pook.on
+    def test_should_keep_relation_when_corporation_changed(self):
+        # given
+        ca = CharacterAffiliationFactory(
+            character=self.contact.eve_entity, eve_character=self.eve_character
+        )
+        self._mock_esi_response(self.contact)
+
+        # when
+        CharacterAffiliation.objects.update_from_esi()
+
+        # then
+        ca.refresh_from_db()
+        self.assertEqual(ca.corporation, self.corporation)
+        self.assertEqual(ca.eve_character, self.eve_character)
+
+    @pook.on
+    def test_should_keep_relation_when_nothing_changed(self):
+        # given
+        ca = CharacterAffiliationFactory(
+            character=self.contact.eve_entity,
+            corporation=self.corporation,
+            eve_character=self.eve_character,
+        )
+        self._mock_esi_response(self.contact)
+
+        # when
+        CharacterAffiliation.objects.update_from_esi()
+
+        # then
+        ca.refresh_from_db()
+        self.assertEqual(ca.corporation, self.corporation)
+        self.assertEqual(ca.eve_character, self.eve_character)
+
+    @pook.on
+    def test_should_set_relation_for_characters_known_to_auth_only(self):
+        # given
+        unknown = ContactCharacterFactory(contact_set=self.contact_set)
+        self._mock_esi_response(self.contact, unknown)
+
+        # when
+        CharacterAffiliation.objects.update_from_esi()
+
+        # then
+        self.assertEqual(
+            dict(
+                CharacterAffiliation.objects.values_list(
+                    "character_id", "eve_character_id"
+                )
+            ),
+            {
+                self.contact.contact_id: self.eve_character.pk,
+                unknown.contact_id: None,
+            },
+        )
+
+    @pook.on
+    def test_should_keep_affiliation_and_relation_when_esi_failed(self):
+        # given
+        ca = CharacterAffiliationFactory(
+            character=self.contact.eve_entity, eve_character=self.eve_character
+        )
+        corporation = ca.corporation
+        pook.post(
+            make_esi_url("characters/affiliation"),
+            reply=HTTPStatus.NOT_FOUND,
+            response_json={"error": "not found"},
+        )
+
+        # when
+        CharacterAffiliation.objects.update_from_esi()
+
+        # then
+        ca.refresh_from_db()
+        self.assertEqual(ca.corporation, corporation)
+        self.assertEqual(ca.eve_character, self.eve_character)
+
+    @pook.on
+    def test_should_keep_affiliation_and_relation_when_setting_relations_failed(self):
+        # given
+        ca = CharacterAffiliationFactory(
+            character=self.contact.eve_entity, eve_character=self.eve_character
+        )
+        corporation = ca.corporation
+        self._mock_esi_response(self.contact)
+
+        # when
+        with (
+            patch.object(
+                CharacterAffiliation.objects,
+                "update_eve_character_relations",
+                side_effect=RuntimeError,
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            CharacterAffiliation.objects.update_from_esi()
+
+        # then
+        ca.refresh_from_db()
+        self.assertEqual(ca.corporation, corporation)
+        self.assertEqual(ca.eve_character, self.eve_character)
+
+
 class TestCharacterAffiliationsManager_UpdateEveCharacterRelations_2(NoSocketsTestCase):
     def test_should_set_new_from_matching_eve_characters(self):
         # given

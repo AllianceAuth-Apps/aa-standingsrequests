@@ -124,24 +124,20 @@ def validate_requests():
 def update_associations_api(self):
     """Update character affiliations from ESI and relations to Eve Characters"""
     priority = _determine_task_priority(self) or TASK_DEFAULT_PRIORITY
-    update_character_affiliations_from_esi.apply_async(priority=priority)
-    update_character_affiliations_to_auth.apply_async(priority=priority)
+    update_character_affiliations.apply_async(priority=priority)
     update_all_corporation_details.apply_async(priority=priority)
 
 
 @shared_task(bind=True)
 @rate_limit_retry_task
-def update_character_affiliations_from_esi(_self):
-    """Update character affiliations from ESI."""
+def update_character_affiliations(_self):
+    """Update character affiliations from ESI and their relations
+    to Eve characters in Auth.
+    """
     CharacterAffiliation.objects.update_from_esi()
-    logger.info("Finished character affiliations from ESI.")
-
-
-@shared_task
-def update_character_affiliations_to_auth():
-    """Update relations of character affiliations to Eve characters in Auth."""
+    # also needed when the update from ESI failed
     CharacterAffiliation.objects.update_eve_character_relations()
-    logger.info("Finished updating character affiliations to Auth.")
+    logger.info("Finished updating character affiliations.")
 
 
 @shared_task(bind=True)

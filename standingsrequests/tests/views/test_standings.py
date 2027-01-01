@@ -1,10 +1,15 @@
 from http import HTTPStatus
 from unittest.mock import patch
 
+import pook
+
 from django.core.cache import cache
 from django.test import RequestFactory
 from django.urls import reverse
-from eveuniverse.tests.testdata.factories_2 import EveEntityAllianceFactory
+from eveuniverse.tests.testdata.factories_2 import (
+    EveEntityAllianceFactory,
+    EveEntityCorporationFactory,
+)
 
 from app_utils.testdata_factories import (
     EveAllianceInfoFactory,
@@ -14,6 +19,7 @@ from app_utils.testdata_factories import (
 )
 from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
+from standingsrequests.models import CharacterAffiliation
 from standingsrequests.tests.factories import (
     CharacterAffiliationFactory,
     ContactAllianceFactory,
@@ -23,8 +29,12 @@ from standingsrequests.tests.factories import (
     CorporationDetailsFactory,
     StandingRequestCorporationFactory,
     StateFactory,
+    make_esi_url,
 )
-from standingsrequests.tests.utils import json_response_to_dict_2
+from standingsrequests.tests.utils import (
+    TestCaseWithClearCache,
+    json_response_to_dict_2,
+)
 from standingsrequests.views import standings
 
 TEST_SCOPE = "publicData"
@@ -487,6 +497,47 @@ class TestEmptyData(NoSocketsTestCase):
         self.assertEqual(response.status_code, HTTPStatus.OK)
         data = json_response_to_dict_2(response, "alliance_id")
         self.assertFalse(data)
+
+
+class TestCharacterStandingsDataAfterUpdateFromESI(TestCaseWithClearCache):
+    @pook.on
+    def test_should_still_show_main_and_state(self):
+        # given
+        main = EveCharacterFactory()
+        contact = ContactCharacterFactory(contact_id=main.character_id)
+        CharacterAffiliationFactory(is_eve_character=True, eve_character=main)
+        owner = UserMainFactory(main_character__character=main)
+        corporation = EveEntityCorporationFactory()
+        pook.post(
+            make_esi_url("characters/affiliation"),
+            reply=HTTPStatus.OK,
+            response_json=[
+                {
+                    "character_id": contact.contact_id,
+                    "corporation_id": corporation.id,
+                }
+            ],
+        )
+        CharacterAffiliation.objects.update_from_esi()
+        self.client.force_login(
+            UserMainFactory(
+                permissions__=[
+                    "standingsrequests.request_standings",
+                    "standingsrequests.view",
+                ]
+            )
+        )
+
+        # when
+        response = self.client.get(
+            reverse("standingsrequests:character_standings_data")
+        )
+
+        # then
+        data = json_response_to_dict_2(response, "character_id")[contact.contact_id]
+        self.assertEqual(data["corporation_name"], corporation.name)
+        self.assertEqual(data["main_character_name"], main.character_name)
+        self.assertEqual(data["state"], owner.profile.state.name)
 
 
 class TestStandingsDataCaching(NoSocketsTestCase):

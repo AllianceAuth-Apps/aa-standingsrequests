@@ -741,6 +741,7 @@ class CharacterAffiliationManager(models.Manager):
         with transaction.atomic():
             self.all().delete()
             self.bulk_create(affiliation_objects, batch_size=500)
+            self.update_eve_character_relations()
 
         new_ids = set()
         for obj in affiliation_objects:
