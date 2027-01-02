@@ -1,6 +1,8 @@
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.db import DatabaseError
+from django.utils.timezone import now
 from esi.models import Token
 
 from allianceauth.authentication.models import CharacterOwnership
@@ -15,6 +17,7 @@ from standingsrequests.tests.factories import (
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
     StateFactory,
+    UserMainApproverFactory,
     UserMainRequestorFactory,
 )
 
@@ -406,3 +409,137 @@ class TestStandingsRequestServiceMainCharacterMoves(NoSocketsTestCase):
         revocation = StandingRevocation.objects.get()
         self.assertEqual(revocation.contact_id, sr.contact_id)
         self.assertIsNone(revocation.user)
+
+
+class TestUpdateRequestsWhenOwnerChanged(NoSocketsTestCase):
+    def setUp(self):
+        self.previous_owner = UserMainRequestorFactory()
+        self.new_owner = UserMainRequestorFactory()
+        self.character = self._create_character_without_owner()
+
+    def _create_character_without_owner(self):
+        character = EveCharacterFactory()
+        add_character_to_user(self.previous_owner, character)
+        CharacterOwnership.objects.get(character=character).delete()
+        return character
+
+    def _add_character_to_new_owner(self, character):
+        with self.captureOnCommitCallbacks(execute=True):
+            add_character_to_user(self.new_owner, character)
+
+    def test_should_keep_request_when_previous_owner_is_deleted_after_move(self):
+        # given
+        sr = StandingRequestCharacterFactory(
+            user=self.previous_owner,
+            contact_id=self.character.character_id,
+            effective=True,
+        )
+        self._add_character_to_new_owner(self.character)
+
+        # when
+        self.previous_owner.delete()
+
+        # then
+        obj = StandingRequest.objects.get()
+        self.assertEqual(obj, sr)
+        self.assertEqual(obj.user, self.new_owner)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_assign_requests_and_revocations_to_new_owner(self):
+        for factory in (
+            StandingRequestCharacterFactory,
+            StandingRevocationCharacterFactory,
+        ):
+            for params in (
+                {},
+                {"action_by": UserMainApproverFactory(), "action_date": now()},
+                {"effective": True},
+            ):
+                with self.subTest(factory=factory.__name__, params=params):
+                    # given
+                    character = self._create_character_without_owner()
+                    obj = factory(
+                        contact_id=character.character_id,
+                        user=self.previous_owner,
+                        **params,
+                    )
+                    objects = type(obj).objects
+                    expected = objects.values().get(pk=obj.pk)
+                    expected["user_id"] = self.new_owner.pk
+
+                    # when
+                    self._add_character_to_new_owner(character)
+
+                    # then
+                    self.assertEqual(objects.values().get(pk=obj.pk), expected)
+
+    def test_should_assign_revocation_without_user_to_new_owner(self):
+        # given
+        StandingRevocationCharacterFactory(
+            contact_id=self.character.character_id, user=None
+        )
+
+        # when
+        self._add_character_to_new_owner(self.character)
+
+        # then
+        self.assertEqual(StandingRevocation.objects.get().user, self.new_owner)
+
+    def test_should_not_change_other_requests(self):
+        # given
+        other_character = StandingRequestCharacterFactory(user=self.previous_owner)
+        corporation = StandingRequestCorporationFactory(
+            user=self.previous_owner, contact_id=self.character.character_id
+        )
+
+        # when
+        self._add_character_to_new_owner(self.character)
+
+        # then
+        for obj in (other_character, corporation):
+            with self.subTest(obj=obj):
+                obj.refresh_from_db()
+                self.assertEqual(obj.user, self.previous_owner)
+
+    def test_should_update_after_commit_only(self):
+        # given
+        sr = StandingRequestCharacterFactory(
+            user=self.previous_owner, contact_id=self.character.character_id
+        )
+
+        # when
+        with self.captureOnCommitCallbacks() as callbacks:
+            add_character_to_user(self.new_owner, self.character)
+
+        # then
+        self.assertEqual(len(callbacks), 1)
+        sr.refresh_from_db()
+        self.assertEqual(sr.user, self.previous_owner)
+
+    def test_should_run_one_query_only_when_character_has_no_requests(self):
+        # given
+        StandingRequestCharacterFactory(user=self.previous_owner)
+        with self.captureOnCommitCallbacks() as callbacks:
+            add_character_to_user(self.new_owner, self.character)
+
+        # when/then
+        with self.assertNumQueries(1):
+            callbacks[0]()
+
+    def test_should_store_new_owner_when_update_fails(self):
+        # given
+        StandingRequestCharacterFactory(
+            user=self.previous_owner, contact_id=self.character.character_id
+        )
+
+        # when
+        with patch(
+            "standingsrequests.managers.StandingRequestManager.filter_characters",
+            side_effect=DatabaseError,
+        ) as mock_filter_characters:
+            self._add_character_to_new_owner(self.character)
+
+        # then
+        self.assertTrue(mock_filter_characters.called)
+        ownership = CharacterOwnership.objects.get(character=self.character)
+        self.assertEqual(ownership.user, self.new_owner)

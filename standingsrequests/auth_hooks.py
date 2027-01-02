@@ -3,15 +3,21 @@
 import logging
 
 from django.contrib.auth.models import User
-from django.db.models.signals import pre_delete
+from django.db import transaction
+from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
 
 from allianceauth import hooks
+from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.services.hooks import MenuItemHook, ServicesHook, UrlHook
 
 from standingsrequests import __title__, urls
-from standingsrequests.models import StandingRequest, StandingRevocation
+from standingsrequests.models import (
+    AbstractStandingsRequest,
+    StandingRequest,
+    StandingRevocation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +69,27 @@ def _delete_requests(user, revocation_user):
             reason=StandingRevocation.Reason.LOST_PERMISSION,
             revocation_user=revocation_user,
         )
+
+
+@receiver(post_save, sender=CharacterOwnership)
+def update_requests_when_owner_changed(instance, **kwargs):
+    """Assign requests for a character to its new owner.
+
+    Runs after the commit, so that problems don't affect Auth.
+    """
+
+    def update_owners():
+        character_id = instance.character.character_id
+        if not AbstractStandingsRequest.objects.filter(
+            contact_id=character_id
+        ).exists():
+            return
+
+        for model in (StandingRequest, StandingRevocation):
+            requests = model.objects.filter_characters().filter(contact_id=character_id)
+            requests.exclude(user=instance.user).update(user=instance.user)
+
+    transaction.on_commit(update_owners, robust=True)
 
 
 @receiver(pre_delete, sender=User)
