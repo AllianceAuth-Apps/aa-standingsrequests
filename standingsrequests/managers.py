@@ -444,6 +444,7 @@ class StandingRequestManager(AbstractStandingsRequestManager):
         sr: StandingRequest
         for sr in self.all():
             logger.debug("Checking request for contact_id %d", sr.contact_id)
+            user_id = sr.user_id
             reason = StandingRevocation.Reason.NONE
             if not sr.user.has_perm(StandingRequest.REQUEST_PERMISSION_NAME):
                 logger.debug("Request is invalid, user does not have permission")
@@ -466,6 +467,9 @@ class StandingRequestManager(AbstractStandingsRequestManager):
                     sr.refresh_from_db()
                 except ObjectDoesNotExist:
                     continue
+
+                if sr.user_id != user_id:
+                    continue  # the new owner is checked in the next run
 
                 logger.info(
                     "Standing request for contact_id %d no longer valid", sr.contact_id

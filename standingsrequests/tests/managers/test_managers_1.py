@@ -1251,6 +1251,29 @@ class TestStandingsRequest_ValidateRequests_ChangedDuringRun(NoSocketsTestCase):
         self.assertEqual(revocation.contact_id, sr.contact_id)
         self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
+    def test_should_skip_request_when_owner_has_changed(self, mock_is_missing_tokens):
+        for params in [{}, {"actioned": True}, {"effective": True}]:
+            with self.subTest(params=params):
+                # given
+                corporation = StandingRequestCorporationFactory()
+                sr = StandingRequestCharacterFactory(user=UserFactory(), **params)
+                new_owner = UserMainRequestorFactory()
+
+                def change_owner(sr=sr, new_owner=new_owner, **kwargs):
+                    StandingRequest.objects.filter(pk=sr.pk).update(user=new_owner)
+                    return False
+
+                mock_is_missing_tokens.side_effect = change_owner
+
+                # when
+                got = StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertEqual(got, 0)
+                self.assertEqual(StandingRequest.objects.get(pk=sr.pk).user, new_owner)
+                self.assertFalse(StandingRevocation.objects.exists())
+                corporation.delete()
+
     def test_should_continue_after_deleted_request(self, mock_is_missing_tokens):
         # given
         deleted = StandingRequestCorporationFactory(effective=True)
