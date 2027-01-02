@@ -15,9 +15,7 @@
         <li class="nav-item">
             <a class="nav-link {% navactive request 'standingsrequests:manage' %}" href="{% url 'standingsrequests:manage' %}">
                 {% translate "Manage Requests" %}
-                {% if pending_total_count > 0 %}
-                    &nbsp;<span class="badge text-bg-success">{{ pending_total_count }}</span>
-                {% endif %}
+                {% include "standingsrequests/partials/pending_count.html" with id="pending-total-count" count=pending_total_count %}
             </a>
         </li>
     {% endif %}

@@ -4,7 +4,9 @@ from typing import Any
 from django.contrib.auth.models import User
 from django.db.models import QuerySet
 from django.utils.html import format_html
+from eveuniverse.models import EveEntity
 
+from allianceauth.eveonline.evelinks import eveimageserver
 from allianceauth.eveonline.models import EveCharacter
 
 from standingsrequests import __title__
@@ -76,19 +78,13 @@ class MainCharacterInfo:
     """A main character for output."""
 
     character_name: str = "-"
-    ticker: str = "-"
-    icon_url: str = "-"
+    ticker: str = ""
+    # ID 1 returns a silhouette
+    icon_url: str = EveCharacter.generic_portrait_url(1, DEFAULT_ICON_SIZE)
     corporation_name: str = ""
     alliance_name: str = ""
 
-    @property
-    def is_valid(self) -> bool:
-        return bool(self.character_name)
-
     def html(self) -> str:
-        if not self.character_name:
-            return ""
-
         return contact_label(
             self.icon_url,
             self.character_name,
@@ -130,7 +126,7 @@ class OrganizationInfo:
     corporation_ticker: str = ""
     alliance_id: int | None = None
     alliance_name: str = ""
-    has_scopes: bool = False
+    has_scopes: bool | None = False  # None means it could not be checked
 
     def contact_name_html(self) -> str:
         if not self.contact_name:
@@ -170,8 +166,12 @@ class OrganizationInfo:
             )
             alliance_id = character.alliance_id
             alliance_name = character.alliance_name if character.alliance_name else ""
-            has_scopes = scopes.user_can_request_standing_for_character(
-                user=req.user, character=character, quick_check=quick_check
+            # characters unknown to Auth have no owner and therefore no tokens
+            has_scopes = (
+                req.contact_id in eve_characters
+                and scopes.user_can_request_standing_for_character(
+                    user=req.user, character=character, quick_check=quick_check
+                )
             )
             return cls(
                 contact_name,
@@ -210,7 +210,16 @@ class OrganizationInfo:
                 has_scopes,
             )
 
-        return cls()
+        # corporation could not be fetched, e.g. because ESI is down
+        corporation = EveEntity.objects.filter(id=req.contact_id).first()
+        name = corporation.name if corporation else ""
+        return cls(
+            contact_name=name or f"#{req.contact_id}",
+            contact_icon_url=eveimageserver.corporation_logo_url(
+                req.contact_id, DEFAULT_ICON_SIZE
+            ),
+            has_scopes=None,
+        )
 
 
 def compose_standing_requests_data(

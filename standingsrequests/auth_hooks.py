@@ -1,49 +1,12 @@
 """Hooks for integrating Standings Requests into Alliance Auth."""
 
-import logging
-
 from django.utils.translation import gettext_lazy as _
 
 from allianceauth import hooks
-from allianceauth.services.hooks import MenuItemHook, ServicesHook, UrlHook
+from allianceauth.services.hooks import MenuItemHook, UrlHook
 
 from standingsrequests import __title__, urls
 from standingsrequests.models import StandingRequest, StandingRevocation
-from standingsrequests.urls import urlpatterns
-
-logger = logging.getLogger(__name__)
-
-
-class StandingsRequestService(ServicesHook):
-    """Service which removes the requests of users who lost access."""
-
-    def __init__(self):
-        """Initialize the service."""
-        ServicesHook.__init__(self)
-        self.name = "standingsrequests"
-        self.urlpatterns = urlpatterns
-        self.access_perm = StandingRequest.REQUEST_PERMISSION_NAME
-
-    def delete_user(self, user, notify_user=False):  # noqa: ARG002
-        """Delete all standing requests of a user."""
-        logger.debug("Deleting user %s standings", user)
-        StandingRequest.objects.filter(user=user).delete()
-
-    def validate_user(self, user):
-        """Delete the standing requests of a user who lost access."""
-        logger.debug("Validating user %s standings", user)
-        if not self.service_active_for_user(user):
-            self.delete_user(user)
-
-    def service_active_for_user(self, user):
-        """Report whether a user has access to the service."""
-        return user.has_perm(self.access_perm)
-
-
-@hooks.register("services_hook")
-def register_service():
-    """Register the service."""
-    return StandingsRequestService()
 
 
 class StandingsRequestMenuItem(MenuItemHook):

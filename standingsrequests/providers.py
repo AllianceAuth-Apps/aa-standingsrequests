@@ -19,7 +19,6 @@ esi = ESIClientProvider(
         "GetCorporationsCorporationIdContacts",
         "PostCharactersAffiliation",
         "GetCorporationsCorporationId",
-        "GetStatus",
     ],
     spec_file=spec_file,
 )

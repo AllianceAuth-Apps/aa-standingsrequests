@@ -6,7 +6,11 @@ from typing import Optional
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from esi.exceptions import HTTPError
+from esi.exceptions import (
+    ESIBucketLimitException,
+    ESIErrorLimitException,
+    HTTPError,
+)
 from eveuniverse.models import EveEntity
 
 from allianceauth.eveonline.evelinks import eveimageserver
@@ -121,8 +125,7 @@ class EveCorporationHelper:
     def get_by_id(
         cls, corporation_id: int, ignore_cache: bool = False
     ) -> Optional["EveCorporationHelper"]:
-        """Get a corporation from the cache or ESI if not cached
-        Corps are cached for 3 hours
+        """Get a corporation from the cache or ESI if not cached.
 
         Params
         - corporation_id: int corporation ID to get
@@ -150,7 +153,7 @@ class EveCorporationHelper:
     def fetch_corporation_from_api(
         cls, corporation_id: int
     ) -> Optional["EveCorporationHelper"]:
-        """Fetch a corporation from ESI. Return None on HTTP errors."""
+        """Fetch a corporation from ESI. Return None when ESI is not available."""
         logger.debug(
             "Attempting to fetch corporation from ESI with id %s", corporation_id
         )
@@ -158,7 +161,12 @@ class EveCorporationHelper:
             obj = esi.client.Corporation.GetCorporationsCorporationId(
                 corporation_id=corporation_id
             ).result(use_etag=False)
-        except HTTPError:
+            alliance_name = (
+                EveEntity.objects.resolve_name(obj.alliance_id)
+                if obj.alliance_id
+                else None
+            )
+        except (HTTPError, ESIBucketLimitException, ESIErrorLimitException):
             logger.exception(
                 "Failed to fetch corporation from ESI with id %i", corporation_id
             )
@@ -173,7 +181,7 @@ class EveCorporationHelper:
         }
         if obj.alliance_id:
             args["alliance_id"] = obj.alliance_id
-            args["alliance_name"] = EveEntity.objects.resolve_name(obj.alliance_id)
+            args["alliance_name"] = alliance_name
 
         return cls(**args)
 
@@ -190,8 +198,9 @@ class EveCorporationHelper:
         if not corporation_ids_unique:
             return []
 
-        # make sure client is loaded before starting threads
-        esi.client.Status.GetStatus().result(use_etag=False)
+        # Accessing the property builds the client. This must happen before
+        # starting the threads, or each thread would build its own.
+        _ = esi.client
         logger.info(
             "Starting to fetch the %d corporations from ESI with up to %d workers",
             len(corporation_ids_unique),
@@ -231,3 +240,20 @@ def user_can_request_corporation_standing(user: User, corporation_id: int) -> bo
         and corporation.user_has_all_member_tokens(user)
     )
     return is_permitted
+
+
+def user_is_missing_corporation_tokens(user: User, corporation_id: int) -> bool:
+    """Report whether a user is missing tokens for a corporation.
+
+    Returns False when this can not be checked, e.g. because ESI is down.
+    """
+    corporation = EveCorporationHelper.get_by_id(corporation_id)
+    if corporation is None:
+        return False
+
+    if corporation.user_has_all_member_tokens(user):
+        return False
+
+    # The check above deletes invalid tokens, but also ignores tokens
+    # which could not be refreshed. Those are not missing, so count them too.
+    return not corporation.user_has_all_member_tokens(user, quick_check=True)

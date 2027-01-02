@@ -27,6 +27,8 @@
                     <td>
                         {% if contact.has_scopes %}
                             <i class="fas fa-check fa-fw text-success" title="{% translate 'Has required scopes' %}"></i>
+                        {% elif contact.has_scopes is None %}
+                            <i class="fas fa-question fa-fw text-secondary" title="{% translate 'Scopes could not be checked' %}"></i>
                         {% else %}
                             <i class="fas fa-times fa-fw text-danger" title="{% translate 'Does not have required scopes' %}"></i>
                         {% endif %}
@@ -35,13 +37,13 @@
                     <td>
                         <div class="d-flex gap-2">
                             <button class="btn btn-success text-nowrap"
-                                    hx-put="{% url 'manage_requests_write' contact.contact_id %}"
+                                    hx-put="{% url 'standingsrequests:manage_requests_write' contact.contact_id %}"
                                     title="{% translate 'Confirm the standing was ADDED in game' %}">
                                 <i class="fa-solid fa-check" aria-hidden="true"></i>&nbsp;{% translate "Confirm" %}
                             </button>
                             <button class="btn btn-danger text-nowrap"
                                     hx-confirm="{% translate 'Are you sure?' %}"
-                                    hx-delete="{% url 'manage_requests_write' contact.contact_id %}"
+                                    hx-delete="{% url 'standingsrequests:manage_requests_write' contact.contact_id %}"
                                     title="{% translate 'Reject this standing request' %}">
                                 <i class="fa-solid fa-ban" aria-hidden="true"></i>&nbsp;{% translate "Reject" %}
                             </button>

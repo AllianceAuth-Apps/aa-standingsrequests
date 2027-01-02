@@ -14,6 +14,7 @@ from esi.models import Token
 from eveuniverse.models import EveEntity
 from eveuniverse.tasks import create_eve_entities
 
+from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.eveonline.models import EveCharacter
 from allianceauth.notifications import notify
 from allianceauth.services.hooks import get_extension_logger
@@ -27,6 +28,7 @@ from standingsrequests.core import app_config, scopes
 from standingsrequests.core.contact_types import ContactTypeId
 from standingsrequests.helpers.eve_corporation import (
     user_can_request_corporation_standing,
+    user_is_missing_corporation_tokens,
 )
 from standingsrequests.providers import esi
 
@@ -85,7 +87,7 @@ class EsiContactsContainer:
         if app_config.operation_mode() is OperationMode.ALLIANCE:
             if not owner_character.alliance_id:
                 raise RuntimeError(
-                    "{owner_character}: owner character is not a member of an alliance"
+                    f"{owner_character}: owner character is not a member of an alliance"
                 )
 
             labels = esi.client.Contacts.GetAlliancesAllianceIdContactsLabels(
@@ -242,12 +244,31 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
     def filter_corporations(self) -> models.QuerySet:
         return self.filter(contact_type_id=ContactTypeId.CORPORATION)
 
+    def update_character_owners(self) -> None:
+        """Assign requests for characters to the current owners of the characters.
+
+        Standings belong to characters, so an owner change must not affect them.
+        """
+        requests = self.filter_characters()
+        owners = dict(
+            CharacterOwnership.objects.filter(
+                character__character_id__in=requests.values("contact_id")
+            ).values_list("character__character_id", "user_id")
+        )
+        for obj in requests:
+            user_id = owners.get(obj.contact_id)
+            if user_id and obj.user_id != user_id:
+                # unlike save() this ignores requests deleted in the meantime
+                self.filter(pk=obj.pk).update(user_id=user_id)
+
     def process_requests(self) -> None:
         """Process all the Standing requests/revocation objects"""
         from standingsrequests.models import AbstractStandingsRequest
 
         if self.model is AbstractStandingsRequest:
             raise TypeError("Can not be called from abstract objects")
+
+        self.update_character_owners()
 
         organization = app_config.standings_source_entity()
         organization_name = organization.name if organization else ""
@@ -284,8 +305,8 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
             elif not is_satisfied_standing and not is_currently_effective:
                 # Check the standing hasn't been set actioned
                 # and not updated in game
-                actioned_timeout = standing_request.check_actioned_timeout()
-                if actioned_timeout is not None and actioned_timeout:
+                manager = standing_request.action_by
+                if standing_request.check_actioned_timeout():
                     logger.info(
                         "Standing request for contact ID %d has timed out "
                         "and will be reset",
@@ -293,7 +314,7 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
                     )
                     if SR_NOTIFICATIONS_ENABLED:
                         self._notify_user_about_timed_out_request(
-                            standing_request, contact, actioned_timeout
+                            standing_request, contact, manager
                         )
 
     def _notify_user_about_standing_change(
@@ -345,7 +366,10 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
             "satisfied in game. Deleting.",
             standing_request.contact_id,
         )
-        standing_request.delete(reason=StandingRevocation.Reason.REVOKED_IN_GAME)
+        if standing_request.is_standing_revocation:
+            standing_request.delete()
+        else:
+            standing_request.delete(reason=StandingRevocation.Reason.REVOKED_IN_GAME)
 
     def _remove_standing_request_after_revocation(self, standing_request):
         from standingsrequests.models import StandingRequest, StandingRevocation
@@ -359,27 +383,27 @@ class _AbstractStandingsRequestManagerBase(models.Manager):
         self,
         standing_request: AbstractStandingsRequest,
         contact: EveEntity,
-        actioned_timeout,
+        manager: User | None,
     ):
         title = _("Standing Request for %s reset") % contact.name
-        message = (
-            _(
-                "The standing request for %(contact_category)s "
-                "'%(contact_name)s' from %(user_name)s "
-                "has been reset as it did not appear in "
-                "game before the timeout period expired."
-            )
-            % {
-                "contact_category": contact.category,
-                "contact_name": contact.name,
-                "user_name": standing_request.user.username,
-            },
-        )
+        user = standing_request.user
+        message = _(
+            "The standing request for %(contact_category)s "
+            "'%(contact_name)s' from %(user_name)s "
+            "has been reset as it did not appear in "
+            "game before the timeout period expired."
+        ) % {
+            "contact_category": contact.category,
+            "contact_name": contact.name,
+            "user_name": user.username if user else _("unknown user"),
+        }
 
         # Notify standing manager
-        notify(user=actioned_timeout, title=title, message=message)
+        if manager:
+            notify(user=manager, title=title, message=message)
         # Notify the user
-        notify(user=standing_request.user, title=title, message=message)
+        if user:
+            notify(user=user, title=title, message=message)
 
     def has_pending_request(self, contact_id: int) -> bool:
         """Checks if a request is pending for the given contact_id
@@ -408,24 +432,26 @@ class StandingRequestManager(AbstractStandingsRequestManager):
         that the user requesting them has permission and has API keys
         associated with the character/corp.
 
-        StandingRevocation are created for invalid standing requests
+        Open requests are deleted, for all others a revocation is created.
 
         returns the number of invalid requests
         """
         from standingsrequests.models import StandingRequest, StandingRevocation
 
         logger.debug("Validating standings requests")
+        self.update_character_owners()
         invalid_count = 0
         sr: StandingRequest
         for sr in self.all():
             logger.debug("Checking request for contact_id %d", sr.contact_id)
+            user_id = sr.user_id
             reason = StandingRevocation.Reason.NONE
             if not sr.user.has_perm(StandingRequest.REQUEST_PERMISSION_NAME):
                 logger.debug("Request is invalid, user does not have permission")
                 reason = StandingRevocation.Reason.LOST_PERMISSION
                 is_valid = False
 
-            elif sr.is_corporation and not user_can_request_corporation_standing(
+            elif sr.is_corporation and user_is_missing_corporation_tokens(
                 user=sr.user, corporation_id=sr.contact_id
             ):
                 logger.debug("Request is invalid, not all corp API keys recorded.")
@@ -436,17 +462,30 @@ class StandingRequestManager(AbstractStandingsRequestManager):
                 is_valid = True
 
             if not is_valid:
+                try:
+                    # might have been confirmed or deleted in the meantime
+                    sr.refresh_from_db()
+                except ObjectDoesNotExist:
+                    continue
+
+                if sr.user_id != user_id:
+                    continue  # the new owner is checked in the next run
+
                 logger.info(
-                    "Standing request for contact_id %d no longer valid. "
-                    "Creating revocation",
-                    sr.contact_id,
+                    "Standing request for contact_id %d no longer valid", sr.contact_id
                 )
-                StandingRevocation.objects.add_revocation(
-                    contact_id=sr.contact_id,
-                    contact_type=self.model.contact_id_2_type(sr.contact_type_id),
-                    user=sr.user,
-                    reason=reason,
-                )
+                if sr.is_pending and not sr.evaluate_effective_standing(
+                    check_only=True
+                ):
+                    # no standing was given yet, so there is nothing to revoke
+                    sr.delete()
+                else:
+                    StandingRevocation.objects.add_revocation(
+                        contact_id=sr.contact_id,
+                        contact_type=self.model.contact_id_2_type(sr.contact_type_id),
+                        user=sr.user,
+                        reason=reason,
+                    )
                 invalid_count += 1
 
         return invalid_count
@@ -587,9 +626,10 @@ class StandingRevocationManager(AbstractStandingsRequestManager):
             contact_type,
         )
         contact_type_id = AbstractStandingsRequest.contact_type_2_id(contact_type)
-        if self.has_pending_request(contact_id):
+        # also covers actioned revocations, which wait for the change in game
+        if self.filter(contact_id=contact_id, is_effective=False).exists():
             logger.debug(
-                "Cannot add revocation for contact %d %s, pending revocation exists",
+                "Cannot add revocation for contact %d %s, open revocation exists",
                 contact_id,
                 contact_type_id,
             )
@@ -720,6 +760,7 @@ class CharacterAffiliationManager(models.Manager):
         with transaction.atomic():
             self.all().delete()
             self.bulk_create(affiliation_objects, batch_size=500)
+            self.update_eve_character_relations()
 
         new_ids = set()
         for obj in affiliation_objects:
@@ -809,7 +850,12 @@ class RequestLogEntryManagerBase(models.Manager):
         action_by: User,
     ) -> Any | None:
         """Create a log entry for an action on a request or revocation."""
-        from standingsrequests.models import FrozenAlt, FrozenAuthUser, RequestLogEntry
+        from standingsrequests.models import (
+            FrozenAlt,
+            FrozenAuthUser,
+            RequestLogEntry,
+            get_or_create_sentinel_user,
+        )
 
         requested_for: FrozenAlt = (
             FrozenAlt.objects.get_or_create_from_standing_request(standing_request)[0]
@@ -821,8 +867,10 @@ class RequestLogEntryManagerBase(models.Manager):
         else:
             action_by_obj = None
 
+        # revocations have no user after the account was deleted
+        requested_by = standing_request.user or get_or_create_sentinel_user()
         requested_by_obj: FrozenAuthUser = (
-            FrozenAuthUser.objects.get_or_create_from_user(standing_request.user)[0]
+            FrozenAuthUser.objects.get_or_create_from_user(requested_by)[0]
         )
         request_type = RequestLogEntry.RequestType.from_standing_request(
             standing_request
@@ -868,45 +916,41 @@ class FrozenAuthUserManagerBase(models.Manager):
         else:
             character_id = corporation_id = alliance_id = faction_id = None
 
-        try:
-            obj = self.get(
-                user_id=user.id,
-                character_id=character_id,
-                corporation_id=corporation_id,
-                alliance_id=alliance_id,
-                faction_id=faction_id,
-            )
+        # there can be several identical objects after users were deleted
+        obj = self.filter(
+            user_id=user.id,
+            character_id=character_id,
+            corporation_id=corporation_id,
+            alliance_id=alliance_id,
+            faction_id=faction_id,
+        ).first()
+        if obj:
             return obj, False
 
-        except self.model.DoesNotExist:
-            alliance = (
-                EveEntity.objects.get_or_create(id=alliance_id)[0]
-                if alliance_id
-                else None
-            )
-            character = (
-                EveEntity.objects.get_or_create(id=character_id)[0]
-                if character_id
-                else None
-            )
-            corporation = (
-                EveEntity.objects.get_or_create(id=corporation_id)[0]
-                if corporation_id
-                else None
-            )
-            faction = (
-                EveEntity.objects.get_or_create(id=faction_id)[0]
-                if faction_id
-                else None
-            )
-            return self.get_or_create(
-                user=user,
-                character=character,
-                corporation=corporation,
-                alliance=alliance,
-                faction=faction,
-                state=user.profile.state,
-            )
+        alliance = (
+            EveEntity.objects.get_or_create(id=alliance_id)[0] if alliance_id else None
+        )
+        character = (
+            EveEntity.objects.get_or_create(id=character_id)[0]
+            if character_id
+            else None
+        )
+        corporation = (
+            EveEntity.objects.get_or_create(id=corporation_id)[0]
+            if corporation_id
+            else None
+        )
+        faction = (
+            EveEntity.objects.get_or_create(id=faction_id)[0] if faction_id else None
+        )
+        return self.get_or_create(
+            user=user,
+            character=character,
+            corporation=corporation,
+            alliance=alliance,
+            faction=faction,
+            state=user.profile.state,
+        )
 
 
 FrozenAuthUserManager = FrozenAuthUserManagerBase.from_queryset(FrozenAuthUserQuerySet)

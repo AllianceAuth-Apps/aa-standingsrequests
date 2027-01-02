@@ -3,27 +3,25 @@
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import QuerySet
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import render
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import cache_page
 from eveuniverse.models import EveEntity
 
-from allianceauth.authentication.models import CharacterOwnership
-from allianceauth.eveonline.models import EveCharacter
-from allianceauth.services.hooks import get_extension_logger
-from app_utils.logging import LoggerAddTag
-
-from standingsrequests import __title__
 from standingsrequests.app_settings import SR_PAGE_CACHE_SECONDS
-from standingsrequests.core import app_config, scopes
+from standingsrequests.core import app_config
 from standingsrequests.core.contact_types import ContactTypeId
-from standingsrequests.core.writers import UnicodeWriter
+from standingsrequests.decorators import cache_by_view_permission
 from standingsrequests.models import Contact, ContactSet, StandingRequest
 
-from ._common import DEFAULT_ICON_SIZE, add_common_context, label_with_icon
-
-logger = LoggerAddTag(get_extension_logger(__name__), __title__)
+from ._common import (
+    DEFAULT_ICON_SIZE,
+    MainCharacterInfo,
+    add_common_context,
+    label_with_icon,
+)
 
 
 @login_required
@@ -33,10 +31,14 @@ def standings(request):
     try:
         contact_set = ContactSet.objects.latest()
     except ContactSet.DoesNotExist:
-        contact_set = None
+        return render(
+            request,
+            "standingsrequests/not_initialized.html",
+            add_common_context({"page_title": _("Standings")}),
+        )
 
     organization = app_config.standings_source_entity()
-    last_update = contact_set.date if contact_set else None
+    last_update = contact_set.date
     character_count = contact_set.contacts.filter(
         eve_entity__category=EveEntity.CATEGORY_CHARACTER
     ).count()
@@ -62,9 +64,9 @@ def standings(request):
     )
 
 
-@cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.request_standings")
+@cache_by_view_permission
 def character_standings_data(request):
     """Return standings of characters as JSON."""
     try:
@@ -112,17 +114,17 @@ def character_standings_data(request):
                     "display": character_name_html,
                     "sort": contact.eve_entity.name,
                 },
-                "corporation_name": corporation_name,
-                "alliance_name": alliance_name,
-                "faction_name": faction_name,
+                "corporation_name": escape(corporation_name),
+                "alliance_name": escape(alliance_name),
+                "faction_name": escape(faction_name),
                 "standing": contact.standing if contact.standing else "",
-                "labels_str": ", ".join(labels),
-                "main_character_name": main_character_name,
+                "labels_str": escape(", ".join(labels)),
+                "main_character_name": escape(main_character_name),
                 "main_character_html": {
                     "display": main_character_html,
                     "sort": main_character_name,
                 },
-                "state": state,
+                "state": escape(state),
             }
         )
     return JsonResponse({"data": characters_data})
@@ -168,98 +170,8 @@ def _identify_character_assoc(contact):
 
 
 @login_required
-@permission_required("standingsrequests.download")
-def download_pilot_standings(request):
-    """Return standings as CSV file."""
-    logger.info("download_pilot_standings called by %s", request.user)
-    response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = 'attachment; filename="standings.csv"'
-    writer = UnicodeWriter(response)
-    try:
-        contacts = ContactSet.objects.latest()
-    except ContactSet.DoesNotExist:
-        contacts = ContactSet()
-    writer.writerow(
-        [
-            "character_id",
-            "character_name",
-            "corporation_id",
-            "corporation_name",
-            "corporation_ticker",
-            "alliance_id",
-            "alliance_name",
-            "has_scopes",
-            "state",
-            "main_character_name",
-            "main_character_ticker",
-            "standing",
-            "labels",
-        ]
-    )
-
-    # lets request make sure all info is there in bulk
-    character_contacts: QuerySet[Contact] = contacts.contacts.select_related(
-        "eve_entity"
-    ).order_by("eve_entity__name")
-    EveEntity.objects.bulk_resolve_names([p.contact_id for p in character_contacts])
-
-    for pilot_standing in character_contacts:
-        try:
-            character = EveCharacter.objects.get(character_id=pilot_standing.contact_id)
-        except EveCharacter.DoesNotExist:
-            character = None
-
-        main = None
-        state = None
-        try:
-            ownership = CharacterOwnership.objects.select_related(
-                "user",
-                "user__profile__state",
-                "user__profile__main_character",
-            ).get(character=character)
-        except CharacterOwnership.DoesNotExist:
-            main_character_name = ""
-            main = None
-            user = None
-        else:
-            user = ownership.user
-            state = ownership.user.profile.state.name
-            main = ownership.user.profile.main_character
-            if main is None:
-                main_character_name = ""
-            else:
-                main_character_name = main.character_name
-
-        has_scopes = (
-            scopes.user_can_request_standing_for_character(
-                user=user, character=character, quick_check=True
-            )
-            if user
-            else False
-        )
-
-        pilot = [
-            pilot_standing.eve_entity.id,
-            pilot_standing.eve_entity.name,
-            character.corporation_id if character else "",
-            character.corporation_name if character else "",
-            character.corporation_ticker if character else "",
-            character.alliance_id if character else "",
-            character.alliance_name if character else "",
-            has_scopes,
-            state,
-            main_character_name,
-            main.corporation_ticker if main else "",
-            pilot_standing.standing,
-            ", ".join([label.name for label in pilot_standing.labels.all()]),
-        ]
-        writer.writerow([str(v) if v is not None else "" for v in pilot])
-    return response
-
-
-@cache_page(SR_PAGE_CACHE_SECONDS)
-@login_required
 @permission_required("standingsrequests.request_standings")
+@cache_by_view_permission
 def corporation_standings_data(request):
     """Return standings of corporations as JSON."""
     try:
@@ -304,21 +216,21 @@ def corporation_standings_data(request):
         )
         corporations_data.append(
             {
-                "alliance_name": alliance_name,
+                "alliance_name": escape(alliance_name),
                 "corporation_html": {
                     "display": corporation_html,
                     "sort": contact.eve_entity.name,
                 },
                 "corporation_id": contact.eve_entity_id,
-                "faction_name": faction_name,
-                "labels_str": labels_str,
-                "main_character_name": main_character_name,
+                "faction_name": escape(faction_name),
+                "labels_str": escape(labels_str),
+                "main_character_name": escape(main_character_name),
                 "main_character_html": {
                     "display": main_character_html,
                     "sort": main_character_name,
                 },
                 "standing": contact.standing,
-                "state": state_name,
+                "state": escape(state_name),
             }
         )
     return JsonResponse({"data": corporations_data})
@@ -348,27 +260,19 @@ def _identify_corporation_main(standings_requests, contact):
     try:
         standing_request = standings_requests[contact.eve_entity_id]
         user = standing_request.user
-        main = user.profile.main_character
+        main = MainCharacterInfo.create_from_user(user)
     except (KeyError, AttributeError, ObjectDoesNotExist):
         main_character_name = state_name = main_character_html = "-"
     else:
-        main_character_name = main.character_name if main else "-"
-        main_character_ticker = main.corporation_ticker if main else ""
-        main_character_icon_url = main.portrait_url(DEFAULT_ICON_SIZE) if main else "-"
-        if main_character_name:
-            main_character_html = label_with_icon(
-                main_character_icon_url,
-                f"[{main_character_ticker}] {main_character_name}",
-            )
-        else:
-            main_character_html = ""
+        main_character_name = main.character_name
+        main_character_html = main.html()
         state_name = user.profile.state.name
     return main_character_name, main_character_html, state_name
 
 
-@cache_page(SR_PAGE_CACHE_SECONDS)
 @login_required
 @permission_required("standingsrequests.request_standings")
+@cache_page(SR_PAGE_CACHE_SECONDS)
 def alliance_standings_data(request):  # noqa: ARG001
     """Return standings of alliances as JSON."""
     try:
@@ -394,7 +298,7 @@ def alliance_standings_data(request):  # noqa: ARG001
                     "sort": contact.eve_entity.name,
                 },
                 "standing": contact.standing,
-                "labels_str": ", ".join(contact.labels_sorted),
+                "labels_str": escape(", ".join(contact.labels_sorted)),
             }
         )
     return JsonResponse({"data": alliances_data})

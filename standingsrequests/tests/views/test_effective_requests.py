@@ -1,4 +1,5 @@
 import warnings
+from http import HTTPStatus
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -6,9 +7,13 @@ from django.test import RequestFactory
 from django.urls import reverse
 from django.utils.timezone import now
 
+from app_utils.testdata_factories import UserMainFactory
 from app_utils.testing import NoSocketsTestCase, json_response_to_python
 
-from standingsrequests.tests.factories import UserMainApproverFactory
+from standingsrequests.tests.factories import (
+    StandingRequestCharacterFactory,
+    UserMainApproverFactory,
+)
 
 MODULE_PATH = "standingsrequests.views.effective_requests"
 
@@ -80,12 +85,15 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
             "action_by": "Clark Kent",
             "actioned": "",
             "alliance_id": 99_000_001,
+            "alliance_name": "",
             "contact_icon_url": "",
             "corporation_id": 98_000_000,
+            "corporation_name": "",
             "is_character": True,
             "is_corporation": False,
             "labels": [],
             "main_character_icon_url": "",
+            "main_character_name": "",
             "main_character_ticker": "",
             "reason": "",
             "request_date": now(),
@@ -93,7 +101,7 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
         }
         mock_compose_standing_requests_data.return_value = [
             {**common, "has_scopes": True, "is_effective": True},
-            {**common, "has_scopes": False, "is_effective": False},
+            {**common, "has_scopes": False, "is_effective": True},
         ]
         self.client.force_login(UserMainApproverFactory())
 
@@ -118,7 +126,31 @@ class TestEffectiveRequestsData2(NoSocketsTestCase):
             negative["scopes_state_html"],
             '<i class="fas fa-times fa-fw text-danger" title="Does not have required scopes"></i> Member',
         )
-        self.assertHTMLEqual(
-            negative["effective_html"],
-            '<i class="fas fa-times fa-fw text-danger" title="Standing not effective"></i> Clark Kent',
-        )
+
+    def test_should_not_return_cached_requests_without_permission(self):
+        # given
+        url = reverse("standingsrequests:effective_requests_data")
+        self.client.force_login(UserMainApproverFactory())
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.client.force_login(UserMainFactory())
+
+        # when
+        response = self.client.get(url)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+
+    def test_should_show_system_when_manager_was_deleted(self):
+        # given
+        sr = StandingRequestCharacterFactory(effective=True)
+        sr.action_by.delete()
+        self.client.force_login(UserMainApproverFactory())
+
+        # when
+        response = self.client.get(reverse("standingsrequests:effective_requests_data"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        (row,) = json_response_to_python(response)["data"]
+        self.assertEqual(row["action_by"], "(System)")

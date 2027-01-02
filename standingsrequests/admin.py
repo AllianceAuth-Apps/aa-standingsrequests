@@ -156,7 +156,7 @@ class ContactLabelFilter(admin.SimpleListFilter):
     parameter_name = "label"
 
     def lookups(self, request, model_admin):
-        cs = ContactSet.objects.latest()
+        cs = ContactSet.objects.order_by("date").last()
         if not cs:
             return []
 
@@ -198,7 +198,7 @@ class ContactAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
-        cs = ContactSet.objects.latest()
+        cs = ContactSet.objects.order_by("date").last()
         if not cs:
             return Contact.objects.none()
 

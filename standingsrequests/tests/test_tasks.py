@@ -1,17 +1,26 @@
 from datetime import timedelta
+from http import HTTPStatus
 from unittest.mock import patch
+
+import pook
 
 from django.test import override_settings
 from django.utils.timezone import now
+from eveuniverse.tests.testdata.factories_2 import EveEntityCorporationFactory
 
+from app_utils.testdata_factories import EveCharacterFactory
 from app_utils.testing import NoSocketsTestCase
 
 from standingsrequests import tasks
-from standingsrequests.models import ContactSet
+from standingsrequests.models import CharacterAffiliation, ContactSet
 from standingsrequests.tests.factories import (
+    CharacterAffiliationFactory,
+    ContactCharacterFactory,
     ContactCorporationFactory,
     ContactSetFactory,
+    make_esi_url,
 )
+from standingsrequests.tests.utils import TestCaseWithClearCache
 
 MODULE_PATH = "standingsrequests.tasks"
 
@@ -147,3 +156,54 @@ class TestUpdateAllCorporationDetails(NoSocketsTestCase):
             obj[0][0] for obj in mock_update_or_create_from_esi.call_args_list
         }
         self.assertSetEqual(called_corporation_ids, {contact.contact_id})
+
+
+class TestUpdateCharacterAffiliations(TestCaseWithClearCache):
+    def setUp(self):
+        super().setUp()
+        self.eve_character = EveCharacterFactory()
+        self.contact = ContactCharacterFactory(
+            contact_id=self.eve_character.character_id
+        )
+
+    @pook.on
+    def test_should_update_affiliation_and_relation_to_eve_character(self):
+        # given
+        corporation = EveEntityCorporationFactory()
+        pook.post(
+            make_esi_url("characters/affiliation"),
+            reply=HTTPStatus.OK,
+            response_json=[
+                {
+                    "character_id": self.contact.contact_id,
+                    "corporation_id": corporation.id,
+                }
+            ],
+        )
+
+        # when
+        tasks.update_character_affiliations()
+
+        # then
+        obj = CharacterAffiliation.objects.get()
+        self.assertEqual(obj.corporation, corporation)
+        self.assertEqual(obj.eve_character, self.eve_character)
+
+    @pook.on
+    def test_should_set_relation_to_new_eve_character_when_esi_failed(self):
+        # given
+        ca = CharacterAffiliationFactory(character=self.contact.eve_entity)
+        pook.post(
+            make_esi_url("characters/affiliation"),
+            reply=HTTPStatus.NOT_FOUND,
+            response_json={"error": "not found"},
+        )
+
+        # when
+        tasks.update_character_affiliations()
+
+        # then
+        corporation = ca.corporation
+        ca.refresh_from_db()
+        self.assertEqual(ca.corporation, corporation)
+        self.assertEqual(ca.eve_character, self.eve_character)

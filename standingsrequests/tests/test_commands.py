@@ -1,7 +1,7 @@
 from io import StringIO
 from unittest.mock import patch
 
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import override_settings
 from django.utils.timezone import now
 from eveuniverse.tests.testdata.factories_2 import (
@@ -54,6 +54,17 @@ class TestSyncRequests(NoSocketsTestCase):
 
         # then
         self.assertEqual(StandingRequest.objects.count(), 0)
+
+    def test_should_stop_when_no_contacts_are_loaded(self, mock_get_input):
+        # given
+        mock_get_input.return_value = "Y"
+
+        # when
+        with self.assertRaisesMessage(CommandError, "No contacts have been loaded"):
+            call_command("standingsrequests_sync_blue_alts", stdout=StringIO())
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
 
     def test_creates_new_request_for_blue_alt(self, mock_get_input):
         # given

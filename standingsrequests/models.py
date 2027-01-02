@@ -117,7 +117,7 @@ class ContactSet(models.Model):
         for alt in owned_characters_qs:
             user = alt.character_ownership.user
             standing_request_exists = StandingRequest.objects.filter(
-                user=user, contact_id=alt.character_id
+                contact_id=alt.character_id
             ).exists()
             standing_revocation_exists = StandingRevocation.objects.filter(
                 contact_id=alt.character_id
@@ -432,16 +432,12 @@ class AbstractStandingsRequest(models.Model):
         """
         Check that a standing hasn't been marked as actioned
         and is still not effective ~24hr later
-        :return: User if the actioned has timed out, False if it has not,
+        :return: True if the actioned has timed out, False if it has not,
         None if the check was unsuccessful
         """
         logger.debug("Checking standings request timeout")
-        if self.is_effective:
-            logger.debug("Standing is already marked as effective...")
-            return None
-
-        if self.action_by is None:
-            logger.debug("Standing was never actioned, cannot timeout")
+        if not self.is_actioned:
+            logger.debug("Standing is not actioned, cannot timeout")
             return None
 
         try:
@@ -452,19 +448,17 @@ class AbstractStandingsRequest(models.Model):
 
         # Reset request that has not become effective after timeout expired
         if (
-            self.action_date
-            and self.action_date + dt.timedelta(hours=SR_STANDING_TIMEOUT_HOURS)
+            self.action_date + dt.timedelta(hours=SR_STANDING_TIMEOUT_HOURS)
             < latest.date
         ):
             logger.info(
                 "Standing actioned timed out, resetting actioned for contact_id %d",
                 self.contact_id,
             )
-            actioner = self.action_by
             self.action_by = None
             self.action_date = None
             self.save()
-            return actioner
+            return True
         return False
 
 
@@ -569,11 +563,16 @@ class StandingRequest(AbstractStandingsRequest):
     def delete(self, *args, **kwargs):
         """
         Add a revocation before deleting if the standing has been
-        actioned (pending) or is effective and
+        actioned (pending), is effective or already exists in game and
         doesn't already have a pending revocation request.
         """
         reason = kwargs.pop("reason", None)
-        if self.action_by is not None or self.is_effective:
+        revocation_user = kwargs.pop("revocation_user", self.user)
+        if (
+            self.is_actioned
+            or self.is_effective
+            or self.evaluate_effective_standing(check_only=True)
+        ):
             # Check if theres not already a revocation pending
             if not StandingRevocation.objects.has_pending_request(self.contact_id):
                 logger.debug(
@@ -584,7 +583,7 @@ class StandingRequest(AbstractStandingsRequest):
                 StandingRevocation.objects.add_revocation(
                     contact_id=self.contact_id,
                     contact_type=self.contact_id_2_type(self.contact_type_id),
-                    user=self.user,
+                    user=revocation_user,
                     reason=reason,
                 )
             else:

@@ -11,3 +11,7 @@ class StandingsRequestsConfig(AppConfig):
     name = "standingsrequests"
     label = "standingsrequests"
     verbose_name = __title__
+
+    def ready(self):
+        """Register the signal handlers."""
+        import standingsrequests.signals  # noqa: F401

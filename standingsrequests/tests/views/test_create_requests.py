@@ -1,11 +1,17 @@
+import datetime as dt
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.cache import cache
 from django.http import Http404
 from django.test import RequestFactory
 from django.urls import reverse
+from django.utils.timezone import now
+from esi.errors import IncompleteResponseError
+from esi.exceptions import ESIErrorLimitException, HTTPServerError
+from esi.models import Token
 from eveuniverse.tests.testdata.factories_2 import (
     EveEntityAllianceFactory,
     EveEntityCharacterFactory,
@@ -13,11 +19,13 @@ from eveuniverse.tests.testdata.factories_2 import (
 )
 
 from allianceauth.eveonline.models import EveCharacter
-from app_utils.testdata_factories import EveCharacterFactory
+from app_utils.testdata_factories import EveCharacterFactory, EveCorporationInfoFactory
 from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
 from standingsrequests.models import StandingRequest
 from standingsrequests.tests.factories import (
+    ContactSetFactory,
+    EveCorporationHelperFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
@@ -25,6 +33,7 @@ from standingsrequests.tests.factories import (
     UserMainApproverFactory,
     UserMainRequestorFactory,
 )
+from standingsrequests.tests.utils import TestCaseWithClearCache
 from standingsrequests.views import create_requests
 
 APP_CONFIG_PATH = "standingsrequests.core.app_config"
@@ -237,7 +246,7 @@ class TestRequestCharacterStanding(NoSocketsTestCase):
         user = UserMainRequestorFactory()
         character = EveCharacterFactory()
         add_character_to_user(user, character, scopes=["required_scope"])
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -263,7 +272,7 @@ class TestRequestCharacterStanding(NoSocketsTestCase):
         character = EveCharacterFactory()
         add_character_to_user(user, character, scopes=["required_scope"])
         StandingRequestCharacterFactory(contact_id=character.character_id)
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -291,7 +300,7 @@ class TestRemoveCharacterStanding(NoSocketsTestCase):
         alt = EveCharacterFactory()
         add_character_to_user(user, alt)
         sr = StandingRequestCharacterFactory(user=user, contact_id=alt.character_id)
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -308,7 +317,7 @@ class TestRemoveCharacterStanding(NoSocketsTestCase):
         user = UserMainRequestorFactory()
         alt = EveCharacterFactory()
         add_character_to_user(user, alt)
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -325,7 +334,7 @@ class TestRemoveCharacterStanding(NoSocketsTestCase):
         EveEntityCharacterFactory(id=alt.character_id)
         sr = StandingRequestCharacterFactory(user=user, contact_id=alt.character_id)
         StandingRevocationCharacterFactory(user=user, contact_id=alt.character_id)
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -363,7 +372,7 @@ class TestRequestCorporationStanding(NoSocketsTestCase):
         # given
         user = UserMainRequestorFactory()
         corporation = EveEntityCorporationFactory()
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -387,7 +396,7 @@ class TestRequestCorporationStanding(NoSocketsTestCase):
         # given
         user = UserMainRequestorFactory()
         corporation = EveEntityCorporationFactory()
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -418,7 +427,7 @@ class TestRemoveCorporationStanding_2(NoSocketsTestCase):
         user = UserMainRequestorFactory()
         alt = EveEntityCorporationFactory()
         sr = StandingRequestCorporationFactory(user=user, contact_id=alt.id)
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -433,7 +442,7 @@ class TestRemoveCorporationStanding_2(NoSocketsTestCase):
         # given
         user = UserMainRequestorFactory()
         alt = EveEntityCorporationFactory()
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -446,7 +455,7 @@ class TestRemoveCorporationStanding_2(NoSocketsTestCase):
         alt = EveEntityCorporationFactory()
         sr = StandingRequestCorporationFactory(user=user, contact_id=alt.id)
         StandingRevocationCorporationFactory(user=user, contact_id=sr.contact_id)
-        request = self.factory.get("/")
+        request = self.factory.post("/")
         request.user = user
 
         # when
@@ -457,3 +466,355 @@ class TestRemoveCorporationStanding_2(NoSocketsTestCase):
         self.assertEqual(response.url, reverse("standingsrequests:create_requests"))
         self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
         self.assertTrue(mock_messages.error.called)
+
+
+@patch(APP_CONFIG_PATH + ".STANDINGS_API_CHARID", STANDINGS_API_CHARID)
+class TestShouldNotChangeRequestsThroughGet(NoSocketsTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        EveCharacterFactory(character_id=STANDINGS_API_CHARID)
+
+    def setUp(self):
+        self.user = UserMainRequestorFactory()
+        self.client.force_login(self.user)
+
+    @patch(VIEWS_PATH + ".StandingRequest.objects.create_character_request")
+    def test_request_character_standing(self, mock_create_character_request):
+        # given
+        character = EveCharacterFactory()
+
+        # when
+        response = self.client.get(
+            reverse(
+                "standingsrequests:request_character_standing",
+                args=[character.character_id],
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.METHOD_NOT_ALLOWED)
+        self.assertFalse(mock_create_character_request.called)
+
+    def test_remove_character_standing(self):
+        # given
+        alt = EveCharacterFactory()
+        add_character_to_user(self.user, alt)
+        sr = StandingRequestCharacterFactory(
+            user=self.user, contact_id=alt.character_id
+        )
+
+        # when
+        response = self.client.get(
+            reverse(
+                "standingsrequests:remove_character_standing", args=[alt.character_id]
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.METHOD_NOT_ALLOWED)
+        self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+    @patch(VIEWS_PATH + ".StandingRequest.objects.create_corporation_request")
+    def test_request_corp_standing(self, mock_create_corporation_request):
+        # given
+        corporation = EveEntityCorporationFactory()
+        mock_create_corporation_request.return_value = False
+
+        # when
+        response = self.client.get(
+            reverse("standingsrequests:request_corp_standing", args=[corporation.id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.METHOD_NOT_ALLOWED)
+        self.assertFalse(mock_create_corporation_request.called)
+
+    def test_remove_corp_standing(self):
+        # given
+        corporation = EveEntityCorporationFactory()
+        sr = StandingRequestCorporationFactory(
+            user=self.user, contact_id=corporation.id
+        )
+
+        # when
+        response = self.client.get(
+            reverse("standingsrequests:remove_corp_standing", args=[corporation.id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.METHOD_NOT_ALLOWED)
+        self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+
+@patch(APP_CONFIG_PATH + ".SR_OPERATION_MODE", "alliance")
+@patch(APP_CONFIG_PATH + ".STANDINGS_API_CHARID", STANDINGS_API_CHARID)
+@patch(MANAGERS_PATH + ".create_eve_entities", MagicMock())
+@patch(VIEWS_PATH + ".update_associations_api")
+class TestCorporationsEnabledSetting(NoSocketsTestCase):
+    def setUp(self):
+        EveCharacterFactory(
+            character_id=STANDINGS_API_CHARID, alliance_id=STANDINGS_ALLIANCE_ID
+        )
+        EveEntityAllianceFactory(id=STANDINGS_ALLIANCE_ID)
+        self.user = UserMainRequestorFactory()
+        self.client.force_login(self.user)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing", lambda **_: True)
+    def test_should_not_create_corporation_request_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        response = self.client.post(
+            reverse("standingsrequests:request_corp_standing", args=[corporation.id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(mock_update_associations_api.delay.called)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", True)
+    @patch(MANAGERS_PATH + ".user_can_request_corporation_standing", lambda **_: True)
+    def test_should_create_corporation_request_when_enabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        response = self.client.post(
+            reverse("standingsrequests:request_corp_standing", args=[corporation.id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        sr = StandingRequest.objects.get()
+        self.assertEqual(sr.contact_id, corporation.id)
+        self.assertEqual(sr.user, self.user)
+        self.assertTrue(mock_update_associations_api.delay.called)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    def test_should_remove_corporation_request_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        sr = StandingRequestCorporationFactory(user=self.user)
+
+        # when
+        response = self.client.post(
+            reverse("standingsrequests:remove_corp_standing", args=[sr.contact_id])
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    def test_should_create_character_request_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # given
+        character = EveCharacterFactory()
+        add_character_to_user(self.user, character)
+
+        # when
+        response = self.client.post(
+            reverse(
+                "standingsrequests:request_character_standing",
+                args=[character.character_id],
+            )
+        )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertEqual(
+            StandingRequest.objects.get().contact_id, character.character_id
+        )
+        self.assertTrue(mock_update_associations_api.delay.called)
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", True)
+    def test_should_show_corporations_tab_when_enabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # when
+        response = self.client.get(reverse("standingsrequests:create_requests"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertContains(response, 'id="corporations"')
+        self.assertContains(response, 'data-bs-target="#corporations"')
+
+    @patch(VIEWS_PATH + ".SR_CORPORATIONS_ENABLED", False)
+    def test_should_hide_corporations_tab_when_disabled(
+        self, mock_update_associations_api: MagicMock
+    ):
+        # when
+        response = self.client.get(reverse("standingsrequests:create_requests"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertNotContains(response, 'id="corporations"')
+        self.assertNotContains(response, 'data-bs-target="#corporations"')
+
+
+class TestRequestPagesWithDeletedManager(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+        ContactSetFactory()
+        self.user = UserMainRequestorFactory()
+        self.main = self.user.profile.main_character
+        self.client.force_login(self.user)
+
+    def test_should_show_actioned_character_request(self):
+        # given
+        sr = StandingRequestCharacterFactory(
+            user=self.user, contact_id=self.main.character_id, actioned=True
+        )
+        sr.action_by.delete()
+
+        # when
+        response = self.client.get(reverse("standingsrequests:request_characters"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        (row,) = response.context["characters"]
+        self.assertTrue(row["requestActioned"])
+
+    @patch(VIEWS_PATH + ".EveCorporationHelper.get_many_by_id")
+    def test_should_show_actioned_corporation_request(self, mock_get_many_by_id):
+        # given
+        mock_get_many_by_id.return_value = [
+            EveCorporationHelperFactory(corporation_id=self.main.corporation_id)
+        ]
+        sr = StandingRequestCorporationFactory(
+            user=self.user, contact_id=self.main.corporation_id, actioned=True
+        )
+        sr.action_by.delete()
+
+        # when
+        response = self.client.get(reverse("standingsrequests:request_corporations"))
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        (row,) = response.context["corps"]
+        self.assertTrue(row["requestActioned"])
+
+
+class TestRequestCorporationsWhenEsiIsDown(TestCaseWithClearCache):
+    def setUp(self):
+        cache.clear()
+        ContactSetFactory()
+        self.client.force_login(UserMainRequestorFactory())
+
+    def test_should_open_page_when_error_limit_is_reached(self):
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=ESIErrorLimitException(reset=10),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:request_corporations")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.context["corps"], [])
+
+    def test_should_open_page_when_esi_returns_server_error(self):
+        # when
+        with patch(
+            "esi.openapi_clients.EsiOperation.result",
+            side_effect=HTTPServerError(503, {}, None),
+        ):
+            response = self.client.get(
+                reverse("standingsrequests:request_corporations")
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertEqual(response.context["corps"], [])
+
+    def test_should_not_create_request_and_show_error_when_error_limit_is_reached(self):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        with (
+            patch(
+                "esi.openapi_clients.EsiOperation.result",
+                side_effect=ESIErrorLimitException(reset=10),
+            ),
+            patch(VIEWS_PATH + ".messages.error") as mock_error,
+        ):
+            response = self.client.post(
+                reverse(
+                    "standingsrequests:request_corp_standing", args=[corporation.id]
+                )
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertTrue(mock_error.called)
+
+    def test_should_not_create_request_and_show_error_when_esi_is_down(self):
+        # given
+        corporation = EveEntityCorporationFactory()
+
+        # when
+        with (
+            patch(
+                "esi.openapi_clients.EsiOperation.result",
+                side_effect=HTTPServerError(503, {}, None),
+            ),
+            patch(VIEWS_PATH + ".messages.error") as mock_error,
+        ):
+            response = self.client.post(
+                reverse(
+                    "standingsrequests:request_corp_standing", args=[corporation.id]
+                )
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertTrue(mock_error.called)
+
+    @patch(APP_CONFIG_PATH + ".SR_REQUIRED_SCOPES", {"Guest": ["required_scope"]})
+    def test_should_not_create_request_and_show_error_when_sso_is_down(self):
+        # given
+        corporation = EveCorporationInfoFactory(member_count=1)
+        user = UserMainRequestorFactory(
+            main_character__character=EveCharacterFactory(corporation=corporation),
+            main_character__scopes=["required_scope"],
+        )
+        Token.objects.update(created=now() - dt.timedelta(days=1))
+        EveEntityCorporationFactory(id=corporation.corporation_id)
+        self.client.force_login(user)
+
+        # when
+        with (
+            patch(
+                "standingsrequests.helpers.eve_corporation."
+                "EveCorporationHelper.get_by_id",
+                return_value=EveCorporationHelperFactory(corporation=corporation),
+            ),
+            patch.object(Token, "refresh", side_effect=IncompleteResponseError),
+            patch(VIEWS_PATH + ".messages.error") as mock_error,
+        ):
+            response = self.client.post(
+                reverse(
+                    "standingsrequests:request_corp_standing",
+                    args=[corporation.corporation_id],
+                )
+            )
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.FOUND)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertTrue(mock_error.called)

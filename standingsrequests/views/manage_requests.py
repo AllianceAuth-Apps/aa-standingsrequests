@@ -69,6 +69,20 @@ def manage_revocations_list(request):
     )
 
 
+def _render_pending_counts(request: HttpRequest) -> HttpResponse:
+    """Render the counters, so that htmx updates them on the page."""
+    requests_count = StandingRequest.objects.pending_requests().count()
+    revocations_count = StandingRevocation.objects.pending_requests().count()
+    context = {
+        "requests_count": requests_count,
+        "revocations_count": revocations_count,
+        "pending_total_count": requests_count + revocations_count,
+    }
+    return render(
+        request, "standingsrequests/partials/pending_counts_update.html", context
+    )
+
+
 # TODO: Combine views manage_requests_write and manage_revocations_write
 
 
@@ -80,18 +94,22 @@ def manage_requests_write(request: HttpRequest, contact_id):
     logger.debug("manage_requests_write called by %s", request.user)
     if request.method == "PUT":
         actioned = 0
-        for r in StandingRequest.objects.filter(contact_id=contact_id):
+        for r in StandingRequest.objects.pending_requests().filter(
+            contact_id=contact_id
+        ):
             r.mark_actioned(request.user)
             RequestLogEntry.objects.create_from_standing_request(
                 r, RequestLogEntry.Action.CONFIRMED, request.user
             )
             actioned += 1
         if actioned > 0:
-            return HttpResponse("")
+            return _render_pending_counts(request)
         return HttpResponseNotFound()
 
     if request.method == "DELETE":
-        standing_request = get_object_or_404(StandingRequest, contact_id=contact_id)
+        standing_request = get_object_or_404(
+            StandingRequest.objects.pending_requests(), contact_id=contact_id
+        )
         RequestLogEntry.objects.create_from_standing_request(
             standing_request, RequestLogEntry.Action.REJECTED, request.user
         )
@@ -107,7 +125,7 @@ def manage_requests_write(request: HttpRequest, contact_id):
             }
 
             notify(user=standing_request.user, title=title, message=message)
-        return HttpResponse("")
+        return _render_pending_counts(request)
 
     return HttpResponseNotFound()
 
@@ -124,8 +142,8 @@ def manage_revocations_write(request: HttpRequest, contact_id):
     )
     if request.method == "PUT":
         actioned = 0
-        for r in StandingRevocation.objects.filter(
-            contact_id=contact_id, action_date__isnull=True
+        for r in StandingRevocation.objects.pending_requests().filter(
+            contact_id=contact_id
         ):
             r.mark_actioned(request.user)
             RequestLogEntry.objects.create_from_standing_request(
@@ -134,12 +152,12 @@ def manage_revocations_write(request: HttpRequest, contact_id):
             actioned += 1
 
         if actioned > 0:
-            return HttpResponse("")
+            return _render_pending_counts(request)
 
-        return HttpResponseNotFound
+        return HttpResponseNotFound()
 
     if request.method == "DELETE":
-        standing_revocations_qs = StandingRevocation.objects.filter(
+        standing_revocations_qs = StandingRevocation.objects.pending_requests().filter(
             contact_id=contact_id
         )
         standing_revocation = standing_revocations_qs.first()
@@ -159,6 +177,6 @@ def manage_revocations_write(request: HttpRequest, contact_id):
             ) % {"character": entity_name, "user": request.user}
 
             notify(user=standing_revocation.user, title=title, message=message)
-        return HttpResponse("")
+        return _render_pending_counts(request)
 
     return HttpResponseNotFound()
