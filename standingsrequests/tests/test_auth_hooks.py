@@ -13,6 +13,7 @@ from app_utils.testing import NoSocketsTestCase, add_character_to_user
 from standingsrequests.auth_hooks import StandingsRequestService
 from standingsrequests.models import StandingRequest, StandingRevocation
 from standingsrequests.tests.factories import (
+    ContactCharacterFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
     StandingRevocationCharacterFactory,
@@ -180,6 +181,22 @@ class TestStandingsRequestService(NoSocketsTestCase):
         self.assertFalse(StandingRequest.objects.exists())
         self.assertFalse(StandingRevocation.objects.exists())
 
+    def test_should_revoke_open_request_with_standing_when_user_lost_access(self):
+        # given
+        user = UserMainFactory()
+        sr = StandingRequestCharacterFactory(user=user)
+        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        StandingsRequestService().validate_user(user)
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, sr.contact_id)
+        self.assertEqual(revocation.user, user)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
+
     def test_should_do_nothing_when_user_without_requests_lost_access(self):
         # given
         user = UserMainFactory()
@@ -241,6 +258,22 @@ class TestStandingsRequestService(NoSocketsTestCase):
         # then
         self.assertFalse(StandingRequest.objects.exists())
         self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_revoke_open_request_with_standing_when_user_is_deleted(self):
+        # given
+        user = UserMainRequestorFactory()
+        sr = StandingRequestCharacterFactory(user=user)
+        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        user.delete()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, sr.contact_id)
+        self.assertIsNone(revocation.user)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
     def test_should_keep_request_when_user_lost_main_character(self):
         # given

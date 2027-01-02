@@ -23,6 +23,7 @@ from standingsrequests.models import (
     StandingRevocation,
 )
 from standingsrequests.tests.factories import (
+    ContactCharacterFactory,
     ContactSetFactory,
     StandingRequestCharacterFactory,
     StandingRequestCorporationFactory,
@@ -841,6 +842,26 @@ class TestManageWriteChangesPendingOnly(NoSocketsTestCase):
         self.assertFalse(StandingRevocation.objects.exists())
         self._assert_logged_once(RequestLogEntry.Action.REJECTED)
         self.assertEqual(mock_notify.call_args.kwargs["user"], sr.user)
+
+    def test_should_create_revocation_when_rejecting_request_with_standing_in_game(
+        self, mock_notify: MagicMock
+    ):
+        # given
+        sr = StandingRequestCharacterFactory()
+        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        response = self._reject("manage_requests_write", sr.contact_id)
+
+        # then
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        self.assertFalse(StandingRequest.objects.exists())
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, sr.contact_id)
+        self.assertEqual(revocation.user, sr.user)
+        self.assertTrue(revocation.is_pending)
+        self._assert_logged_once(RequestLogEntry.Action.REJECTED)
+        self.assertEqual(mock_notify.call_count, 1)
 
     def test_should_confirm_revocation_after_timeout(self, mock_notify: MagicMock):
         # given

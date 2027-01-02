@@ -553,6 +553,97 @@ class TestStandingRequest_Delete(NoSocketsTestCase):
             StandingRevocation.objects.filter(contact_id=sr.contact_id).exists()
         )
 
+    def test_should_delete_and_add_revocation_when_open_and_has_standing_in_game(self):
+        for request_factory, contact_factory in [
+            (StandingRequestCharacterFactory, ContactCharacterFactory),
+            (StandingRequestCorporationFactory, ContactCorporationFactory),
+        ]:
+            for standing in [0.1, 5, 10]:
+                with self.subTest(factory=request_factory.__name__, standing=standing):
+                    # given
+                    sr = request_factory()
+                    contact_factory(contact_id=sr.contact_id, standing=standing)
+
+                    # when
+                    sr.delete(reason=AbstractStandingsRequest.Reason.OWNER_REQUEST)
+
+                    # then
+                    self.assertFalse(
+                        StandingRequest.objects.filter(
+                            contact_id=sr.contact_id
+                        ).exists()
+                    )
+                    obj = StandingRevocation.objects.get(contact_id=sr.contact_id)
+                    self.assertTrue(obj.is_pending)
+                    self.assertEqual(obj.contact_type_id, sr.contact_type_id)
+                    self.assertEqual(obj.user, sr.user)
+                    self.assertEqual(
+                        obj.reason, AbstractStandingsRequest.Reason.OWNER_REQUEST
+                    )
+
+    def test_should_not_add_revocation_when_open_and_standing_is_not_positive(self):
+        for standing in [0, -5, -10]:
+            with self.subTest(standing=standing):
+                # given
+                sr = StandingRequestCharacterFactory()
+                ContactCharacterFactory(contact_id=sr.contact_id, standing=standing)
+
+                # when
+                sr.delete()
+
+                # then
+                self.assertFalse(StandingRequest.objects.exists())
+                self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_not_add_revocation_when_only_other_contact_has_standing(self):
+        # given
+        sr = StandingRequestCharacterFactory()
+        ContactCharacterFactory(standing=5)
+
+        # when
+        sr.delete()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_not_add_revocation_when_open_and_standing_was_removed(self):
+        # given
+        sr = StandingRequestCharacterFactory()
+        ContactCharacterFactory(
+            contact_set=ContactSetFactory(date=now() - timedelta(hours=1)),
+            contact_id=sr.contact_id,
+            standing=5,
+        )
+        ContactSetFactory()
+
+        # when
+        sr.delete()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_not_add_second_revocation_when_open_and_has_standing(self):
+        for state, action_date in [("open", None), ("actioned", now())]:
+            with self.subTest(state=state):
+                # given
+                sr = StandingRequestCharacterFactory()
+                ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+                revocation = StandingRevocationCharacterFactory(
+                    contact_id=sr.contact_id, action_date=action_date
+                )
+
+                # when
+                sr.delete()
+
+                # then
+                self.assertFalse(StandingRequest.objects.exists())
+                self.assertEqual(
+                    StandingRevocation.objects.get(contact_id=sr.contact_id),
+                    revocation,
+                )
+
     def test_should_delete_and_not_add_revocation_when_effective_and_revocation_exists(
         self,
     ):
@@ -599,6 +690,22 @@ class TestStandingRequest_Remove_Character(NoSocketsTestCase):
         self.assertTrue(got)
         self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
 
+    def test_should_add_revocation_when_open_character_request_has_standing(self):
+        # given
+        character = EveCharacterFactory()
+        sr = StandingRequestCharacterFactory(contact_id=character.character_id)
+        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        got = sr.remove()
+
+        # then
+        self.assertTrue(got)
+        self.assertFalse(StandingRequest.objects.exists())
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.user, sr.user)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.OWNER_REQUEST)
+
     def test_should_not_remove_character_request_when_member_of_standing_organization(
         self,
     ):
@@ -641,6 +748,21 @@ class TestStandingRequest_Remove_Corporation(NoSocketsTestCase):
         # then
         self.assertTrue(got)
         self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+    def test_should_add_revocation_when_open_corporation_request_has_standing(self):
+        # given
+        sr = StandingRequestCorporationFactory()
+        ContactCorporationFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        got = sr.remove()
+
+        # then
+        self.assertTrue(got)
+        self.assertFalse(StandingRequest.objects.exists())
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.user, sr.user)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.OWNER_REQUEST)
 
     def test_should_remove_pending_corporation_request(self):
         # given

@@ -563,12 +563,16 @@ class StandingRequest(AbstractStandingsRequest):
     def delete(self, *args, **kwargs):
         """
         Add a revocation before deleting if the standing has been
-        actioned (pending) or is effective and
+        actioned (pending), is effective or already exists in game and
         doesn't already have a pending revocation request.
         """
         reason = kwargs.pop("reason", None)
         revocation_user = kwargs.pop("revocation_user", self.user)
-        if self.is_actioned or self.is_effective:
+        if (
+            self.is_actioned
+            or self.is_effective
+            or self.evaluate_effective_standing(check_only=True)
+        ):
             # Check if theres not already a revocation pending
             if not StandingRevocation.objects.has_pending_request(self.contact_id):
                 logger.debug(
