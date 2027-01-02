@@ -2,6 +2,7 @@
 
 from functools import wraps
 
+from django.views.decorators.cache import cache_page
 from esi.decorators import _check_callback
 from esi.models import Token
 from esi.views import select_token, sso_redirect
@@ -10,9 +11,22 @@ from allianceauth.services.hooks import get_extension_logger
 from app_utils.logging import LoggerAddTag
 
 from standingsrequests import __title__
+from standingsrequests.app_settings import SR_PAGE_CACHE_SECONDS
 from standingsrequests.core import app_config
 
 logger = LoggerAddTag(get_extension_logger(__name__), __title__)
+
+
+def cache_by_view_permission(view):
+    """Cache a view separately for users with and without the view permission."""
+
+    @wraps(view)
+    def wrapper(request):
+        show_mains = request.user.has_perm("standingsrequests.view")
+        key_prefix = f"mains-{show_mains}"
+        return cache_page(SR_PAGE_CACHE_SECONDS, key_prefix=key_prefix)(view)(request)
+
+    return wrapper
 
 
 def token_required_by_state(new=False):

@@ -8,12 +8,12 @@ from django.shortcuts import render
 from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import cache_page
-from django.views.decorators.vary import vary_on_cookie
 from eveuniverse.models import EveEntity
 
 from standingsrequests.app_settings import SR_PAGE_CACHE_SECONDS
 from standingsrequests.core import app_config
 from standingsrequests.core.contact_types import ContactTypeId
+from standingsrequests.decorators import cache_by_view_permission
 from standingsrequests.models import Contact, ContactSet, StandingRequest
 
 from ._common import (
@@ -66,8 +66,7 @@ def standings(request):
 
 @login_required
 @permission_required("standingsrequests.request_standings")
-@cache_page(SR_PAGE_CACHE_SECONDS)
-@vary_on_cookie
+@cache_by_view_permission
 def character_standings_data(request):
     """Return standings of characters as JSON."""
     try:
@@ -172,8 +171,7 @@ def _identify_character_assoc(contact):
 
 @login_required
 @permission_required("standingsrequests.request_standings")
-@cache_page(SR_PAGE_CACHE_SECONDS)
-@vary_on_cookie
+@cache_by_view_permission
 def corporation_standings_data(request):
     """Return standings of corporations as JSON."""
     try:

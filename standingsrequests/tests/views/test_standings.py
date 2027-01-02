@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import pook
 
+from django.contrib.auth.models import Permission
 from django.core.cache import cache
 from django.test import RequestFactory
 from django.urls import reverse
@@ -17,7 +18,11 @@ from app_utils.testdata_factories import (
     EveCorporationInfoFactory,
     UserMainFactory,
 )
-from app_utils.testing import NoSocketsTestCase, add_character_to_user
+from app_utils.testing import (
+    NoSocketsTestCase,
+    add_character_to_user,
+    response_text,
+)
 
 from standingsrequests.models import CharacterAffiliation
 from standingsrequests.tests.factories import (
@@ -586,6 +591,48 @@ class TestStandingsDataCaching(NoSocketsTestCase):
         data = json_response_to_dict_2(response, "corporation_id")
         self.assertEqual(data[contact.contact_id]["main_character_name"], "")
         self.assertEqual(data[contact.contact_id]["state"], "")
+
+    def test_should_follow_permission_changes_immediately(self):
+        # given
+        main = EveCharacterFactory()
+        user = UserMainFactory(main_character__character=main)
+        contact_set = ContactSetFactory()
+        ContactCharacterFactory(contact_set=contact_set, contact_id=main.character_id)
+        CharacterAffiliationFactory(eve_character=main, is_eve_character=True)
+        corporation = ContactCorporationFactory(contact_set=contact_set)
+        StandingRequestCorporationFactory(user=user, contact_id=corporation.contact_id)
+        permission = Permission.objects.get(
+            content_type__app_label="standingsrequests", codename="view"
+        )
+        for view_name in ("character_standings_data", "corporation_standings_data"):
+            for had_permission in (True, False):
+                with self.subTest(view_name=view_name, had_permission=had_permission):
+                    # given
+                    cache.clear()
+                    url = reverse(f"standingsrequests:{view_name}")
+                    requestor = UserMainFactory(
+                        permissions__=["standingsrequests.request_standings"]
+                    )
+                    if had_permission:
+                        requestor.user_permissions.add(permission)
+                    self.client.force_login(requestor)
+                    response = self.client.get(url)
+                    self.assertEqual(
+                        main.character_name in response_text(response), had_permission
+                    )
+                    if had_permission:
+                        requestor.user_permissions.remove(permission)
+                    else:
+                        requestor.user_permissions.add(permission)
+
+                    # when
+                    response = self.client.get(url)
+
+                    # then
+                    self.assertEqual(
+                        main.character_name in response_text(response),
+                        not had_permission,
+                    )
 
     def test_should_not_return_cached_alliances_without_permission(self):
         # given
