@@ -432,7 +432,7 @@ class StandingRequestManager(AbstractStandingsRequestManager):
         that the user requesting them has permission and has API keys
         associated with the character/corp.
 
-        StandingRevocation are created for invalid standing requests
+        Open requests are deleted, for all others a revocation is created.
 
         returns the number of invalid requests
         """
@@ -461,17 +461,27 @@ class StandingRequestManager(AbstractStandingsRequestManager):
                 is_valid = True
 
             if not is_valid:
+                try:
+                    # might have been confirmed or deleted in the meantime
+                    sr.refresh_from_db()
+                except ObjectDoesNotExist:
+                    continue
+
                 logger.info(
-                    "Standing request for contact_id %d no longer valid. "
-                    "Creating revocation",
-                    sr.contact_id,
+                    "Standing request for contact_id %d no longer valid", sr.contact_id
                 )
-                StandingRevocation.objects.add_revocation(
-                    contact_id=sr.contact_id,
-                    contact_type=self.model.contact_id_2_type(sr.contact_type_id),
-                    user=sr.user,
-                    reason=reason,
-                )
+                if sr.is_pending and not sr.evaluate_effective_standing(
+                    check_only=True
+                ):
+                    # no standing was given yet, so there is nothing to revoke
+                    sr.delete()
+                else:
+                    StandingRevocation.objects.add_revocation(
+                        contact_id=sr.contact_id,
+                        contact_type=self.model.contact_id_2_type(sr.contact_type_id),
+                        user=sr.user,
+                        reason=reason,
+                    )
                 invalid_count += 1
 
         return invalid_count

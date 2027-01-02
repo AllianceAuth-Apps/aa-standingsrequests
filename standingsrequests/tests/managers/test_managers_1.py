@@ -809,7 +809,7 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
     ):
         # given
         user = UserFactory()
-        rq = StandingRequestCharacterFactory(user=user)
+        rq = StandingRequestCharacterFactory(user=user, effective=True)
 
         # when
         StandingRequest.objects.validate_requests()
@@ -827,7 +827,7 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         # given
         mock_is_missing_tokens.return_value = True
         user = UserMainRequestorFactory()
-        rq = StandingRequestCorporationFactory(user=user)
+        rq = StandingRequestCorporationFactory(user=user, effective=True)
 
         # when
         StandingRequest.objects.validate_requests()
@@ -836,6 +836,224 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         my_revocation = StandingRevocation.objects.get(contact_id=rq.contact_id)
         self.assertEqual(
             my_revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+        )
+
+    def test_should_create_revocation_when_actioned_and_no_permission(self):
+        for factory in [
+            StandingRequestCharacterFactory,
+            StandingRequestCorporationFactory,
+        ]:
+            with self.subTest(factory=factory.__name__):
+                # given
+                sr = factory(user=UserFactory(), actioned=True)
+
+                # when
+                StandingRequest.objects.validate_requests()
+
+                # then
+                revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
+                self.assertEqual(
+                    revocation.reason, StandingRevocation.Reason.LOST_PERMISSION
+                )
+                self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
+
+    @patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
+    def test_should_create_revocation_when_actioned_and_corporation_is_missing_token(
+        self, mock_is_missing_tokens
+    ):
+        # given
+        mock_is_missing_tokens.return_value = True
+        sr = StandingRequestCorporationFactory(actioned=True)
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, sr.contact_id)
+        self.assertEqual(
+            revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+        )
+        self.assertEqual(StandingRequest.objects.get(), sr)
+
+    def test_should_delete_open_request_when_no_permission(self):
+        for factory in [
+            StandingRequestCharacterFactory,
+            StandingRequestCorporationFactory,
+        ]:
+            with self.subTest(factory=factory.__name__):
+                # given
+                sr = factory(user=UserFactory())
+
+                # when
+                got = StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertEqual(got, 1)
+                self.assertFalse(StandingRequest.objects.filter(pk=sr.pk).exists())
+                self.assertFalse(StandingRevocation.objects.exists())
+
+    @patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
+    def test_should_delete_open_request_when_corporation_is_missing_token(
+        self, mock_is_missing_tokens
+    ):
+        # given
+        mock_is_missing_tokens.return_value = True
+        StandingRequestCorporationFactory()
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 1)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_create_revocation_when_open_and_has_standing_in_game(self):
+        for request_factory, contact_factory in [
+            (StandingRequestCharacterFactory, ContactCharacterFactory),
+            (StandingRequestCorporationFactory, ContactCorporationFactory),
+        ]:
+            for standing in [0.1, 5, 10]:
+                with self.subTest(factory=request_factory.__name__, standing=standing):
+                    # given
+                    sr = request_factory(user=UserFactory())
+                    contact_factory(contact_id=sr.contact_id, standing=standing)
+
+                    # when
+                    StandingRequest.objects.validate_requests()
+
+                    # then
+                    revocation = StandingRevocation.objects.get(
+                        contact_id=sr.contact_id
+                    )
+                    self.assertEqual(revocation.contact_type_id, sr.contact_type_id)
+                    self.assertEqual(revocation.user, sr.user)
+                    self.assertEqual(
+                        revocation.reason, StandingRevocation.Reason.LOST_PERMISSION
+                    )
+                    self.assertTrue(StandingRequest.objects.get(pk=sr.pk).is_pending)
+
+    @patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
+    def test_should_create_revocation_when_open_and_has_standing_but_missing_token(
+        self, mock_is_missing_tokens
+    ):
+        # given
+        mock_is_missing_tokens.return_value = True
+        sr = StandingRequestCorporationFactory()
+        ContactCorporationFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 1)
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, sr.contact_id)
+        self.assertEqual(
+            revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+        )
+        self.assertTrue(StandingRequest.objects.get().is_pending)
+
+    def test_should_not_add_second_revocation_when_open_and_has_standing(self):
+        # given
+        sr = StandingRequestCharacterFactory(user=UserFactory())
+        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+        revocation = StandingRevocationCharacterFactory(contact_id=sr.contact_id)
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(StandingRevocation.objects.get(), revocation)
+        self.assertEqual(StandingRequest.objects.get(), sr)
+
+    def test_should_delete_open_request_when_standing_is_not_positive(self):
+        for standing in [0, -5, -10]:
+            with self.subTest(standing=standing):
+                # given
+                sr = StandingRequestCharacterFactory(user=UserFactory())
+                ContactCharacterFactory(contact_id=sr.contact_id, standing=standing)
+
+                # when
+                StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertFalse(StandingRequest.objects.exists())
+                self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_delete_open_request_when_only_other_contact_has_standing(self):
+        # given
+        StandingRequestCharacterFactory(user=UserFactory())
+        ContactCharacterFactory(standing=5)
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_delete_open_request_when_standing_was_removed_in_game(self):
+        # given
+        sr = StandingRequestCharacterFactory(user=UserFactory())
+        ContactCharacterFactory(
+            contact_set=ContactSetFactory(date=now() - timedelta(hours=1)),
+            contact_id=sr.contact_id,
+            standing=5,
+        )
+        ContactSetFactory()
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_keep_valid_open_request_when_standing_in_game(self):
+        # given
+        sr = StandingRequestCharacterFactory()
+        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 0)
+        self.assertTrue(StandingRequest.objects.get(pk=sr.pk).is_pending)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_keep_existing_revocation_when_deleting_open_request(self):
+        # given
+        sr = StandingRequestCharacterFactory(user=UserFactory())
+        revocation = StandingRevocationCharacterFactory(contact_id=sr.contact_id)
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertEqual(StandingRevocation.objects.get(), revocation)
+
+    def test_should_only_affect_invalid_requests(self):
+        # given
+        valid = [
+            StandingRequestCharacterFactory(**params)
+            for params in ({}, {"actioned": True}, {"effective": True})
+        ]
+        invalid_user = UserFactory()
+        StandingRequestCharacterFactory(user=invalid_user)
+        effective = StandingRequestCharacterFactory(user=invalid_user, effective=True)
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 2)
+        self.assertCountEqual(StandingRequest.objects.all(), [*valid, effective])
+        self.assertEqual(
+            StandingRevocation.objects.get().contact_id, effective.contact_id
         )
 
     def test_should_not_create_revocation_when_new_owner_has_permission(self):
@@ -921,6 +1139,138 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         self.assertFalse(StandingRevocation.objects.exists())
 
 
+@patch(MANAGERS_PATH + ".user_is_missing_corporation_tokens")
+class TestStandingsRequest_ValidateRequests_ChangedDuringRun(NoSocketsTestCase):
+    """Requests are changed while the tokens of a corporation are checked."""
+
+    def test_should_create_revocation_when_no_longer_open(self, mock_is_missing_tokens):
+        for changes in [
+            {"action_date": now()},
+            {"action_date": now(), "is_effective": True},
+            {"is_effective": True},
+        ]:
+            with self.subTest(changes=changes):
+                # given
+                sr = StandingRequestCorporationFactory()
+                request = StandingRequest.objects.filter(pk=sr.pk)
+
+                def change_request(request=request, changes=changes, **kwargs):
+                    request.update(**changes)
+                    return True
+
+                mock_is_missing_tokens.side_effect = change_request
+
+                # when
+                got = StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertEqual(got, 1)
+                self.assertTrue(request.filter(**changes).exists())
+                revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
+                self.assertEqual(
+                    revocation.reason, StandingRevocation.Reason.MISSING_CORP_TOKEN
+                )
+                request.delete()
+
+    def test_should_delete_request_when_open_again(self, mock_is_missing_tokens):
+        # given
+        StandingRequestCorporationFactory(actioned=True)
+
+        def reset_request(**kwargs):
+            StandingRequest.objects.update(action_by=None, action_date=None)
+            return True
+
+        mock_is_missing_tokens.side_effect = reset_request
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 1)
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_skip_deleted_request(self, mock_is_missing_tokens):
+        for params in [{}, {"actioned": True}, {"effective": True}]:
+            with self.subTest(params=params):
+                # given
+                StandingRequestCorporationFactory(**params)
+
+                def delete_request(**kwargs):
+                    StandingRequest.objects.all().delete()
+                    return True
+
+                mock_is_missing_tokens.side_effect = delete_request
+
+                # when
+                got = StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertEqual(got, 0)
+                self.assertFalse(StandingRequest.objects.exists())
+                self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_create_revocation_when_later_request_was_confirmed(
+        self, mock_is_missing_tokens
+    ):
+        # given
+        corporation_request = StandingRequestCorporationFactory()
+        sr = StandingRequestCharacterFactory(user=UserFactory())
+
+        def confirm_later_request(**kwargs):
+            StandingRequest.objects.filter(pk=sr.pk).update(action_date=now())
+            return False
+
+        mock_is_missing_tokens.side_effect = confirm_later_request
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 1)
+        self.assertCountEqual(StandingRequest.objects.all(), [corporation_request, sr])
+        revocation = StandingRevocation.objects.get()
+        self.assertEqual(revocation.contact_id, sr.contact_id)
+        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
+
+    def test_should_continue_after_deleted_request(self, mock_is_missing_tokens):
+        # given
+        deleted = StandingRequestCorporationFactory(effective=True)
+        sr = StandingRequestCharacterFactory(user=UserFactory(), effective=True)
+
+        def delete_first_request(**kwargs):
+            StandingRequest.objects.filter(pk=deleted.pk).delete()
+            return True
+
+        mock_is_missing_tokens.side_effect = delete_first_request
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 1)
+        self.assertEqual(StandingRequest.objects.get(), sr)
+        self.assertEqual(StandingRevocation.objects.get().contact_id, sr.contact_id)
+
+    def test_should_keep_valid_request_when_confirmed(self, mock_is_missing_tokens):
+        # given
+        sr = StandingRequestCorporationFactory()
+
+        def confirm_request(**kwargs):
+            StandingRequest.objects.update(action_date=now())
+            return False
+
+        mock_is_missing_tokens.side_effect = confirm_request
+
+        # when
+        got = StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertEqual(got, 0)
+        self.assertTrue(StandingRequest.objects.get(pk=sr.pk).is_actioned)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+
 class TestStandingsRequest_ValidateRequests_EsiProblems(TestCaseWithClearCache):
     def setUp(self):
         cache.clear()
@@ -965,6 +1315,20 @@ class TestStandingsRequest_ValidateRequests_EsiProblems(TestCaseWithClearCache):
                 self.assertEqual(got, 0)
                 self.assertFalse(StandingRevocation.objects.exists())
                 self.assertTrue(StandingRequest.objects.filter(pk=self.sr.pk).exists())
+
+    def test_should_keep_open_request_when_esi_has_problems(self):
+        # given
+        StandingRequest.objects.update(
+            action_by=None, action_date=None, is_effective=False
+        )
+
+        # when
+        got = self._validate_requests(side_effect=HTTPServerError(503, {}, None))
+
+        # then
+        self.assertEqual(got, 0)
+        self.assertEqual(StandingRequest.objects.get(), self.sr)
+        self.assertFalse(StandingRevocation.objects.exists())
 
     def test_should_still_validate_other_requests(self):
         # given

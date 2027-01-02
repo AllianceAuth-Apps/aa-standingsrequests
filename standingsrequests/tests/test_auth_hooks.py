@@ -362,6 +362,21 @@ class TestStandingsRequestServiceMainCharacterMoves(NoSocketsTestCase):
         self.assertEqual(revocation.contact_id, character.character_id)
         self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
+    def test_should_delete_open_request_when_validating_after_main_was_lost(self):
+        # given
+        user = self._create_user_with_access_through_state()
+        character = user.profile.main_character
+        StandingRequestCharacterFactory(user=user, contact_id=character.character_id)
+        CharacterOwnership.objects.get(character=character).delete()
+        self.assertTrue(StandingRequest.objects.exists())
+
+        # when
+        StandingRequest.objects.validate_requests()
+
+        # then
+        self.assertFalse(StandingRequest.objects.exists())
+        self.assertFalse(StandingRevocation.objects.exists())
+
     def test_should_revoke_standing_when_user_without_main_is_deleted(self):
         # given
         user = UserMainRequestorFactory()
