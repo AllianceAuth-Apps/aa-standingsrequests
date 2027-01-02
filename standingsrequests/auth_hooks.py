@@ -10,7 +10,7 @@ from django.utils.translation import gettext_lazy as _
 
 from allianceauth import hooks
 from allianceauth.authentication.models import CharacterOwnership
-from allianceauth.services.hooks import MenuItemHook, ServicesHook, UrlHook
+from allianceauth.services.hooks import MenuItemHook, UrlHook
 
 from standingsrequests import __title__, urls
 from standingsrequests.models import (
@@ -20,55 +20,6 @@ from standingsrequests.models import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class StandingsRequestService(ServicesHook):
-    """Service which removes the requests of users who lost access."""
-
-    def __init__(self):
-        """Initialize the service."""
-        ServicesHook.__init__(self)
-        self.name = "standingsrequests"
-        self.access_perm = StandingRequest.REQUEST_PERMISSION_NAME
-
-    def delete_user(self, user, notify_user=False):  # noqa: ARG002
-        """Delete all standing requests of a user.
-
-        Revocations are created without user, because Auth also calls this
-        while the user is being deleted.
-        """
-        self._delete_if_main_exists(user, revocation_user=None)
-
-    def validate_user(self, user):
-        """Delete the standing requests of a user who lost access."""
-        logger.debug("Validating user %s standings", user)
-        if not self.service_active_for_user(user):
-            self._delete_if_main_exists(user, revocation_user=user)
-
-    def _delete_if_main_exists(self, user, revocation_user):
-        """Delete requests, except when the user has no main character.
-
-        The main might just be moving to another user, whom Auth stores later.
-        These requests are left to the periodic validation.
-        """
-        if user.profile.main_character:
-            _delete_requests(user, revocation_user=revocation_user)
-
-    def service_active_for_user(self, user):
-        """Report whether a user has access to the service."""
-        return user.has_perm(self.access_perm)
-
-
-def _delete_requests(user, revocation_user):
-    if not StandingRequest.objects.filter(user=user).exists():
-        return
-
-    logger.debug("Deleting user %s standings", user)
-    for standing_request in StandingRequest.objects.filter(user=user):
-        standing_request.delete(
-            reason=StandingRevocation.Reason.LOST_PERMISSION,
-            revocation_user=revocation_user,
-        )
 
 
 @receiver(post_save, sender=CharacterOwnership)
@@ -94,14 +45,18 @@ def update_requests_when_owner_changed(instance, **kwargs):
 
 @receiver(pre_delete, sender=User)
 def delete_requests_of_deleted_user(instance, **kwargs):
-    """Delete the requests of a user, before the user is deleted."""
-    _delete_requests(instance, revocation_user=None)
+    """Delete the requests of a user and create revocations.
 
+    The cascade would delete the requests without creating revocations.
+    """
+    if not StandingRequest.objects.filter(user=instance).exists():
+        return
 
-@hooks.register("services_hook")
-def register_service():
-    """Register the service."""
-    return StandingsRequestService()
+    logger.debug("Deleting standing requests of user %s", instance)
+    for standing_request in StandingRequest.objects.filter(user=instance):
+        standing_request.delete(
+            reason=StandingRevocation.Reason.LOST_PERMISSION, revocation_user=None
+        )
 
 
 class StandingsRequestMenuItem(MenuItemHook):

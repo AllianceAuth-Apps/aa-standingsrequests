@@ -10,7 +10,6 @@ from allianceauth.impersonate.utils import SESSION_KEY
 from app_utils.testing import NoSocketsTestCase, response_text
 
 from standingsrequests import urls
-from standingsrequests.auth_hooks import StandingsRequestService
 from standingsrequests.models import StandingRequest, StandingRevocation
 from standingsrequests.tests.factories import (
     StandingRequestCharacterFactory,
@@ -64,13 +63,6 @@ class TestUrlRegistration(NoSocketsTestCase):
             with self.subTest(name=pattern.name), self.assertRaises(NoReverseMatch):
                 # when/then
                 reverse(pattern.name, kwargs=_kwargs(pattern))
-
-    def test_should_not_register_urls_through_services_hook(self):
-        # when
-        service = StandingsRequestService()
-
-        # then
-        self.assertEqual(service.urlpatterns, [])
 
 
 class ManagePageTestCase(TestCaseWithClearCache):

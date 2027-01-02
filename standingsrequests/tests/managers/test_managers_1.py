@@ -968,6 +968,24 @@ class TestStandingsRequest_ValidateRequests(NoSocketsTestCase):
         self.assertEqual(StandingRevocation.objects.get(), revocation)
         self.assertEqual(StandingRequest.objects.get(), sr)
 
+    def test_should_not_add_second_revocation_when_standing_was_given(self):
+        for params in [{"actioned": True}, {"effective": True}]:
+            with self.subTest(params=params):
+                # given
+                sr = StandingRequestCharacterFactory(user=UserFactory(), **params)
+                revocation = StandingRevocationCharacterFactory(
+                    contact_id=sr.contact_id
+                )
+
+                # when
+                StandingRequest.objects.validate_requests()
+
+                # then
+                self.assertEqual(
+                    StandingRevocation.objects.get(contact_id=sr.contact_id),
+                    revocation,
+                )
+
     def test_should_delete_open_request_when_standing_is_not_positive(self):
         for standing in [0, -5, -10]:
             with self.subTest(standing=standing):

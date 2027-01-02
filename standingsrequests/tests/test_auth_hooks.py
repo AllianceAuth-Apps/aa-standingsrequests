@@ -5,12 +5,12 @@ from django.db import DatabaseError
 from django.utils.timezone import now
 from esi.models import Token
 
+from allianceauth.authentication.backends import StateBackend
 from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.tests.auth_utils import AuthUtils
 from app_utils.testdata_factories import EveCharacterFactory, UserMainFactory
 from app_utils.testing import NoSocketsTestCase, add_character_to_user
 
-from standingsrequests.auth_hooks import StandingsRequestService
 from standingsrequests.models import StandingRequest, StandingRevocation
 from standingsrequests.tests.factories import (
     ContactCharacterFactory,
@@ -23,57 +23,43 @@ from standingsrequests.tests.factories import (
 )
 
 
-class TestStandingsRequestService(NoSocketsTestCase):
-    def test_should_revoke_effective_standing_when_user_lost_access(self):
+class TestDeleteRequestsOfDeletedUser(NoSocketsTestCase):
+    def test_should_revoke_actioned_standing_when_user_is_deleted(self):
         # given
-        user = UserMainFactory()
-        sr = StandingRequestCharacterFactory(user=user, effective=True)
-
-        # when
-        StandingsRequestService().validate_user(user)
-
-        # then
-        self.assertFalse(StandingRequest.objects.exists())
-        revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
-        self.assertEqual(revocation.user, user)
-        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
-
-    def test_should_revoke_actioned_standing_when_user_lost_access(self):
-        # given
-        user = UserMainFactory()
+        user = UserMainRequestorFactory()
         sr = StandingRequestCharacterFactory(user=user, actioned=True)
 
         # when
-        StandingsRequestService().validate_user(user)
+        user.delete()
 
         # then
         self.assertFalse(StandingRequest.objects.exists())
         revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
-        self.assertEqual(revocation.user, user)
+        self.assertIsNone(revocation.user)
         self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
-    def test_should_revoke_automatically_confirmed_standing_when_user_lost_access(self):
+    def test_should_revoke_automatically_confirmed_standing_when_user_is_deleted(self):
         # given
-        user = UserMainFactory()
+        user = UserMainRequestorFactory()
         sr = StandingRequestCharacterFactory(user=user, effective=True, action_by=None)
 
         # when
-        StandingsRequestService().validate_user(user)
+        user.delete()
 
         # then
         self.assertFalse(StandingRequest.objects.exists())
         revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
-        self.assertEqual(revocation.user, user)
+        self.assertIsNone(revocation.user)
 
-    def test_should_revoke_all_standings_when_user_lost_access(self):
+    def test_should_revoke_all_standings_when_user_is_deleted(self):
         # given
-        user = UserMainFactory()
+        user = UserMainRequestorFactory()
         character = StandingRequestCharacterFactory(user=user, effective=True)
         corporation = StandingRequestCorporationFactory(user=user, effective=True)
         StandingRequestCharacterFactory(user=user)  # pending
 
         # when
-        StandingsRequestService().validate_user(user)
+        user.delete()
 
         # then
         self.assertFalse(StandingRequest.objects.exists())
@@ -85,53 +71,35 @@ class TestStandingsRequestService(NoSocketsTestCase):
             ],
         )
 
-    def test_should_not_add_second_revocation_when_user_lost_access(self):
+    def test_should_not_add_second_revocation_when_user_is_deleted(self):
         # given
-        user = UserMainFactory()
+        user = UserMainRequestorFactory()
         sr = StandingRequestCharacterFactory(user=user, effective=True)
         revocation = StandingRevocationCharacterFactory(
             user=user, contact_id=sr.contact_id
         )
 
         # when
-        StandingsRequestService().validate_user(user)
+        user.delete()
 
         # then
         self.assertFalse(StandingRequest.objects.exists())
         self.assertEqual(StandingRevocation.objects.get(), revocation)
 
-    def test_should_keep_requests_of_other_users(self):
+    def test_should_keep_requests_of_other_users_when_user_is_deleted(self):
         # given
-        user = UserMainFactory()
+        user = UserMainRequestorFactory()
         StandingRequestCharacterFactory(user=user, effective=True)
         other = StandingRequestCharacterFactory(effective=True)
 
         # when
-        StandingsRequestService().validate_user(user)
+        user.delete()
 
         # then
         self.assertEqual(StandingRequest.objects.get(), other)
         self.assertFalse(
             StandingRevocation.objects.filter(contact_id=other.contact_id).exists()
         )
-
-    def test_should_revoke_outdated_request_when_previous_owner_lost_access(self):
-        # given
-        user = UserMainFactory()
-        character = EveCharacterFactory()
-        add_character_to_user(UserMainRequestorFactory(), character)
-        StandingRequestCharacterFactory(
-            user=user, contact_id=character.character_id, effective=True
-        )
-
-        # when
-        StandingsRequestService().validate_user(user)
-
-        # then
-        self.assertFalse(StandingRequest.objects.exists())
-        revocation = StandingRevocation.objects.get()
-        self.assertEqual(revocation.contact_id, character.character_id)
-        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
     def test_should_keep_request_when_previous_owner_is_deleted_after_update(self):
         # given
@@ -169,46 +137,6 @@ class TestStandingsRequestService(NoSocketsTestCase):
         self.assertEqual(revocation.contact_id, character.character_id)
         self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
-    def test_should_delete_pending_request_only_when_user_lost_access(self):
-        # given
-        user = UserMainFactory()
-        StandingRequestCharacterFactory(user=user)
-
-        # when
-        StandingsRequestService().validate_user(user)
-
-        # then
-        self.assertFalse(StandingRequest.objects.exists())
-        self.assertFalse(StandingRevocation.objects.exists())
-
-    def test_should_revoke_open_request_with_standing_when_user_lost_access(self):
-        # given
-        user = UserMainFactory()
-        sr = StandingRequestCharacterFactory(user=user)
-        ContactCharacterFactory(contact_id=sr.contact_id, standing=5)
-
-        # when
-        StandingsRequestService().validate_user(user)
-
-        # then
-        self.assertFalse(StandingRequest.objects.exists())
-        revocation = StandingRevocation.objects.get()
-        self.assertEqual(revocation.contact_id, sr.contact_id)
-        self.assertEqual(revocation.user, user)
-        self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
-
-    def test_should_do_nothing_when_user_without_requests_lost_access(self):
-        # given
-        user = UserMainFactory()
-        sr = StandingRequestCharacterFactory(effective=True)
-
-        # when
-        StandingsRequestService().validate_user(user)
-
-        # then
-        self.assertEqual(StandingRequest.objects.get(), sr)
-        self.assertFalse(StandingRevocation.objects.exists())
-
     def test_should_do_nothing_when_user_without_requests_is_deleted(self):
         # given
         user = UserMainRequestorFactory()
@@ -219,18 +147,6 @@ class TestStandingsRequestService(NoSocketsTestCase):
 
         # then
         self.assertEqual(StandingRequest.objects.get(), sr)
-        self.assertFalse(StandingRevocation.objects.exists())
-
-    def test_should_keep_requests_when_user_has_access(self):
-        # given
-        user = UserMainRequestorFactory()
-        sr = StandingRequestCharacterFactory(user=user, effective=True)
-
-        # when
-        StandingsRequestService().validate_user(user)
-
-        # then
-        self.assertTrue(StandingRequest.objects.filter(pk=sr.pk).exists())
         self.assertFalse(StandingRevocation.objects.exists())
 
     def test_should_revoke_effective_standing_when_user_is_deleted(self):
@@ -275,6 +191,8 @@ class TestStandingsRequestService(NoSocketsTestCase):
         self.assertIsNone(revocation.user)
         self.assertEqual(revocation.reason, StandingRevocation.Reason.LOST_PERMISSION)
 
+
+class TestUserLosesAccess(NoSocketsTestCase):
     def test_should_keep_request_when_user_lost_main_character(self):
         # given
         user = UserMainRequestorFactory()
@@ -288,7 +206,7 @@ class TestStandingsRequestService(NoSocketsTestCase):
         self.assertEqual(StandingRequest.objects.get(), sr)
         self.assertFalse(StandingRevocation.objects.exists())
 
-    def test_should_revoke_effective_standing_when_permission_is_removed(self):
+    def test_should_leave_requests_to_validation_when_permission_is_removed(self):
         # given
         user = UserMainRequestorFactory()
         sr = StandingRequestCharacterFactory(user=user, effective=True)
@@ -298,12 +216,24 @@ class TestStandingsRequestService(NoSocketsTestCase):
             user.user_permissions.clear()
 
         # then
-        self.assertFalse(StandingRequest.objects.exists())
-        revocation = StandingRevocation.objects.get(contact_id=sr.contact_id)
-        self.assertEqual(revocation.user, user)
+        self.assertEqual(StandingRequest.objects.get(), sr)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_leave_requests_to_validation_when_user_is_deactivated(self):
+        # given
+        user = UserMainRequestorFactory()
+        sr = StandingRequestCharacterFactory(user=user, effective=True)
+        user.is_active = False
+
+        # when
+        user.save()
+
+        # then
+        self.assertEqual(StandingRequest.objects.get(), sr)
+        self.assertFalse(StandingRevocation.objects.exists())
 
 
-class TestStandingsRequestServiceMainCharacterMoves(NoSocketsTestCase):
+class TestMainCharacterMoves(NoSocketsTestCase):
     """Auth removes the main of the previous owner before storing the new owner."""
 
     @staticmethod
@@ -361,6 +291,55 @@ class TestStandingsRequestServiceMainCharacterMoves(NoSocketsTestCase):
         user = User.objects.get(pk=user.pk)
         self.assertFalse(user.has_perm(StandingRequest.REQUEST_PERMISSION_NAME))
         self.assertEqual(StandingRequest.objects.get(), sr)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_keep_standing_when_user_sets_new_main_after_losing_it(self):
+        # given
+        user = self._create_user_with_access_through_state()
+        new_main = EveCharacterFactory()
+        add_character_to_user(user, new_main)
+        user.profile.state.member_characters.add(new_main)
+        sr = StandingRequestCharacterFactory(
+            user=user, contact_id=new_main.character_id, effective=True
+        )
+        CharacterOwnership.objects.get(character=user.profile.main_character).delete()
+        user = User.objects.get(pk=user.pk)
+        self.assertFalse(user.has_perm(StandingRequest.REQUEST_PERMISSION_NAME))
+
+        # when
+        user.profile.main_character = new_main
+        user.profile.save()
+
+        # then
+        user = User.objects.get(pk=user.pk)
+        self.assertTrue(user.has_perm(StandingRequest.REQUEST_PERMISSION_NAME))
+        self.assertEqual(StandingRequest.objects.get(), sr)
+        self.assertFalse(StandingRevocation.objects.exists())
+
+    def test_should_keep_standing_when_main_moves_to_new_account(self):
+        # given
+        user = self._create_user_with_access_through_state()
+        character = user.profile.main_character
+        sr = StandingRequestCharacterFactory(
+            user=user, contact_id=character.character_id, effective=True
+        )
+        token = Token(
+            character_id=character.character_id,
+            character_name=character.character_name,
+            character_owner_hash="new-owner",
+        )
+
+        # when
+        with patch(
+            "django.db.transaction.on_commit", side_effect=lambda func, **_: func()
+        ):  # Auth does not use a transaction here
+            new_user = StateBackend().authenticate(token=token)
+
+        # then
+        self.assertNotEqual(new_user, user)
+        self.assertFalse(new_user.is_active)
+        self.assertEqual(StandingRequest.objects.get(), sr)
+        self.assertEqual(StandingRequest.objects.get().user, new_user)
         self.assertFalse(StandingRevocation.objects.exists())
 
     def test_should_assign_request_to_new_owner_when_validating_after_move(self):
